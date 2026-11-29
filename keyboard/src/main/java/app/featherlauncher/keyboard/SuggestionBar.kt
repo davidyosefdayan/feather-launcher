@@ -14,12 +14,15 @@ import kotlin.math.roundToInt
  * The strip above the keys, laid out as on Gboard.
  *
  * With the keys on the screen: emoji on the left (and settings, while nothing's typed), the mic
- * on the right, and between them up to three words with lines between them. With nothing typed,
- * it shows what was just copied, to paste.
+ * on the right, and between them three words at a time with lines between them. With nothing
+ * typed, it shows what was just copied, to paste.
  *
  * Typing with the number keys: what they type on the left (T9 · English), then the words, or a
  * hint. The words go in reading order (right to left in Hebrew), so Left and Right move the way
- * they point; arrows show there are more.
+ * they point.
+ *
+ * Either way, small arrows show there are more words: Left and Right bring them in on the keypad,
+ * and on the screen the words scroll sideways, or an arrow is touched.
  *
  * With the emoji showing: a box to search them. While searching: what's typed, and beside it the
  * emoji found, to touch.
@@ -86,11 +89,19 @@ class SuggestionBar(context: Context) : View(context) {
     /** What can be touched, and where. */
     private val targets = ArrayList<Pair<RectF, () -> Unit>>()
 
+    /** How far the words are scrolled, in words. */
+    private var offset = 0f
+    private var maxOffset = 0f
+    /** The width of a word's place, and where the words are, for scrolling them with a finger. */
+    private var share = 0f
+    private val wordsArea = RectF()
+
     var barHeight = (38 * density).roundToInt()
         set(value) { if (field != value) { field = value; requestLayout() } }
 
     fun show(content: Content) {
         if (this.content == content) return
+        if (content.choices != this.content.choices) offset = 0f
         this.content = content
         invalidate()
     }
@@ -173,38 +184,56 @@ class SuggestionBar(context: Context) : View(context) {
     }
 
     /**
-     * Up to three choices, as many as fit, in reading order with lines between. The picked one is
-     * bold; with the number keys it also gets a box, since Left and Right move it. Further
-     * choices come into view as the picked one moves to them.
+     * Three choices at a time (fewer when they're long), in reading order with lines between. The
+     * picked one is bold; with the number keys it also gets a box, since Left and Right move it,
+     * and the words scroll to keep it in view. Arrows show there are more either side.
      */
     private fun drawChoices(canvas: Canvas, left: Float, right: Float) {
         val c = content
         val h = barHeight.toFloat()
+        val n = c.choices.size
         textPaint.textSize = barHeight * 0.42f
-        val room = right - left
-        // As many as fit, up to three, each in an equal share.
-        var count = minOf(3, c.choices.size)
-        while (count > 1 && c.choices.take(count).any { measure(label(it)) + pad * 2 > room / count }) count--
-        // The first one shown: from the start, until the picked one is past the end.
-        val first = if (c.picked < count) 0 else minOf(c.picked - count + 1, c.choices.size - count)
-        val share = room / count
+        // Room for the arrows when there are more words than are shown.
+        val arrow = h * 0.5f
+        fun room(count: Int) = right - left - if (n > count) arrow * 2 else 0f
+        var count = minOf(3, n)
+        while (count > 1 && c.choices.any { measure(label(it)) + pad * 2 > room(count) / count }) count--
+        val inset = if (n > count) arrow else 0f
+        val start = left + inset
+        val end = right - inset
+        share = (end - start) / count
+        wordsArea.set(start, 0f, end, h)
+        maxOffset = (n - count).toFloat().coerceAtLeast(0f)
         val box = c.status != null
-        for (slot in 0 until count) {
-            val i = first + slot
-            if (i >= c.choices.size) break
-            val x = if (c.rightToLeft) right - (slot + 1) * share else left + slot * share
+        if (box && !dragging) {
+            if (c.picked < offset) offset = c.picked.toFloat()
+            if (c.picked > offset + count - 1) offset = (c.picked - count + 1).toFloat()
+        }
+        offset = offset.coerceIn(0f, maxOffset)
+
+        canvas.save()
+        canvas.clipRect(start, 0f, end, h)
+        val from = offset.toInt()
+        val to = minOf(n - 1, kotlin.math.ceil(offset + count).toInt())
+        for (i in from..to) {
+            val at = i - offset
+            val x = if (c.rightToLeft) end - (at + 1) * share else start + at * share
             val r = RectF(x, 0f, x + share, h)
             if (i == c.picked && box) {
                 fill.color = colors.selected
-                val inset = 4 * density
-                canvas.drawRoundRect(r.left + inset, r.top + inset, r.right - inset, r.bottom - inset, 8 * density, 8 * density, fill)
+                val gap = 4 * density
+                canvas.drawRoundRect(r.left + gap, r.top + gap, r.right - gap, r.bottom - gap, 8 * density, 8 * density, fill)
             }
             textPaint.color = colors.text
             textPaint.typeface = if (i == c.picked) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
             canvas.drawText(ellipsize(label(c.choices[i], i == c.typed), share - pad), r.centerX(), centerY(textPaint), textPaint)
-            target(r) { listener?.onChoice(i) }
+            // Only a word mostly in view can be touched.
+            if (at > -0.5f && at < count - 0.5f) {
+                val shown = RectF(maxOf(r.left, start), 0f, minOf(r.right, end), h)
+                target(shown) { listener?.onChoice(i) }
+            }
             // A line between words.
-            if (slot > 0) {
+            if (i > 0) {
                 fill.color = colors.textSecondary
                 fill.alpha = 60
                 val lx = if (c.rightToLeft) r.right else r.left
@@ -212,18 +241,30 @@ class SuggestionBar(context: Context) : View(context) {
                 fill.alpha = 255
             }
         }
-        // Arrows when there are more choices to either side, for the number keys.
-        if (box) {
-            textPaint.color = colors.textSecondary
-            textPaint.typeface = Typeface.DEFAULT
-            textPaint.textSize = barHeight * 0.36f
-            val before = first > 0
-            val after = first + count < c.choices.size
-            val startX = if (c.rightToLeft) right - pad * 0.4f else left + pad * 0.4f
-            val endX = if (c.rightToLeft) left + pad * 0.4f else right - pad * 0.4f
-            if (before) canvas.drawText(if (c.rightToLeft) "›" else "‹", startX, centerY(textPaint), textPaint)
-            if (after) canvas.drawText(if (c.rightToLeft) "‹" else "›", endX, centerY(textPaint), textPaint)
+        canvas.restore()
+
+        if (inset == 0f) return
+        textPaint.color = colors.textSecondary
+        textPaint.typeface = Typeface.DEFAULT
+        textPaint.textSize = barHeight * 0.4f
+        val back = RectF(left, 0f, start, h)
+        val forward = RectF(end, 0f, right, h)
+        // In Hebrew the words go right to left, so the later ones are to the left.
+        val earlier = if (c.rightToLeft) forward else back
+        val later = if (c.rightToLeft) back else forward
+        if (offset > 0.01f) {
+            canvas.drawText(if (c.rightToLeft) "›" else "‹", earlier.centerX(), centerY(textPaint), textPaint)
+            target(earlier) { scrollWords(-count) }
         }
+        if (offset < maxOffset - 0.01f) {
+            canvas.drawText(if (c.rightToLeft) "‹" else "›", later.centerX(), centerY(textPaint), textPaint)
+            target(later) { scrollWords(count) }
+        }
+    }
+
+    private fun scrollWords(by: Int) {
+        offset = (kotlin.math.round(offset) + by).coerceIn(0f, maxOffset)
+        invalidate()
     }
 
     /** A word, in quotes if it's the letters as typed. Curly quotes turn around in Hebrew, so it gets straight ones. */
@@ -344,9 +385,47 @@ class SuggestionBar(context: Context) : View(context) {
         return text.substring(0, end) + "…"
     }
 
+    private val slop = android.view.ViewConfiguration.get(context).scaledTouchSlop
+    private var downX = 0f
+    private var dragFrom = 0f
+    private var dragging = false
+    private var canDrag = false
+
+    /** A touch picks what's under it; sliding along the words scrolls them. */
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (event.actionMasked != MotionEvent.ACTION_UP) return true
-        targets.firstOrNull { it.first.contains(event.x, event.y.coerceIn(0f, height - 1f)) }?.second?.invoke()
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                downX = event.x
+                dragFrom = offset
+                dragging = false
+                canDrag = maxOffset > 0f && share > 0f && content.choices.isNotEmpty() && wordsArea.contains(event.x, event.y.coerceIn(0f, height - 1f))
+            }
+            MotionEvent.ACTION_MOVE -> if (canDrag) {
+                val dx = event.x - downX
+                if (!dragging && kotlin.math.abs(dx) > slop) {
+                    dragging = true
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                }
+                if (dragging) {
+                    // Words come in from the end they're read toward.
+                    val way = if (content.rightToLeft) 1 else -1
+                    offset = (dragFrom + way * dx / share).coerceIn(0f, maxOffset)
+                    invalidate()
+                }
+            }
+            MotionEvent.ACTION_UP -> if (dragging) {
+                dragging = false
+                offset = kotlin.math.round(offset)
+                invalidate()
+            } else {
+                targets.firstOrNull { it.first.contains(event.x, event.y.coerceIn(0f, height - 1f)) }?.second?.invoke()
+            }
+            MotionEvent.ACTION_CANCEL -> if (dragging) {
+                dragging = false
+                offset = kotlin.math.round(offset)
+                invalidate()
+            }
+        }
         return true
     }
 }

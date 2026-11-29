@@ -228,30 +228,43 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
     }
 
     /**
-     * What the number keys type, as the bar's label shows it: "T9", "T9 Abc", "abc", "123", with
-     * the language after it when there's more than one ("T9 · English").
+     * What the number keys type, as the bar's label shows it: the mode (# changes it) and the
+     * letters (* changes them): "T9 · English", "T9 · ENGLISH" with capitals on, "abc · עברית", "123".
      */
     private fun status(): String {
-        val typing = when (mode) {
-            Mode.NUMBERS -> "123"
-            Mode.T9 -> if (language.cased && shift != TouchKeyboardView.Shift.OFF) "T9 ${caseLabel()}" else "T9"
-            Mode.ABC -> if (language.cased) caseLabel() else language.alphabetLabel
-        }
-        return if (settings.languages.size > 1 && mode != Mode.NUMBERS) "$typing · ${language.name}" else typing
-    }
-
-    private fun caseLabel(): String = when (shift) {
-        TouchKeyboardView.Shift.LOCK -> "ABC"
-        TouchKeyboardView.Shift.ONCE -> "Abc"
-        TouchKeyboardView.Shift.OFF -> "abc"
+        if (mode == Mode.NUMBERS) return "123"
+        val typing = if (mode == Mode.T9) "T9" else if (language.cased) "abc" else language.alphabetLabel
+        val letters = if (shift == TouchKeyboardView.Shift.LOCK) language.name.uppercase() else language.name
+        return "$typing · $letters"
     }
 
     /** What the bar says when there's nothing to choose from while typing with the number keys. */
-    private fun hint(): String? {
-        if (numbersOnly) return null
-        val holdForLanguage = settings.languages.size > 1 &&
-            host?.hasHeldShortcut(this, KeyEvent.KEYCODE_POUND, currentInputEditorInfo?.packageName) != true
-        return if (holdForLanguage) "Press # for mode, hold for language" else "Press # to change mode"
+    private fun hint(): String? = if (numbersOnly) null else "# Mode · * Letters · 1 Symbols"
+
+    /**
+     * The * key: the next letters. Each language in turn, and in a language with capitals, its
+     * capitals as a stop of their own: English, ENGLISH, עברית, and round again.
+     */
+    private fun nextLetters() {
+        finishTap()
+        if (language.cased && shift != TouchKeyboardView.Shift.LOCK) {
+            setShift(TouchKeyboardView.Shift.LOCK)
+            composer.caps = Composer.Caps.ALL
+            if (composer.isEmpty) showBar() else showWord()
+            return
+        }
+        val languages = settings.languages
+        val next = languages.getOrElse((languages.indexOf(language) + 1) % languages.size.coerceAtLeast(1)) { language }
+        if (next == language) {
+            // Back from capitals in the only language.
+            setShift(TouchKeyboardView.Shift.OFF)
+            composer.caps = Composer.Caps.NONE
+            if (composer.isEmpty) { updateShift(); showBar() } else showWord()
+            return
+        }
+        finishWord()
+        setShift(TouchKeyboardView.Shift.OFF)
+        setLanguage(next)
     }
 
     // endregion
@@ -582,13 +595,9 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
         // The app's shortcut for holding the key comes first; without one, the keyboard's own.
         if (host?.onKeyHeld(this, keyCode, currentInputEditorInfo?.packageName) == true) return true
         when (keyCode) {
-            KeyEvent.KEYCODE_POUND -> if (numbersOnly) typeText("#") else nextLanguage()
-            // Holding * shows or hides the keys on the screen.
-            KeyEvent.KEYCODE_STAR -> if (numbersOnly) typeText("*") else {
-                touchShown = !touchShown
-                if (!isInputViewShown) { showingForKeys = true; requestShowSelf(0) }
-                refresh()
-            }
+            // Held, a key types what's on it, as the numbers do: * and # are free for shortcuts.
+            KeyEvent.KEYCODE_POUND -> { showForKeys(); typeText("#") }
+            KeyEvent.KEYCODE_STAR -> { showForKeys(); typeText("*") }
             else -> {
                 showForKeys()
                 typeText(('0' + (keyCode - KeyEvent.KEYCODE_0)).toString())
@@ -643,19 +652,7 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
         }
         when (keyCode) {
             KeyEvent.KEYCODE_POUND -> nextMode()
-            KeyEvent.KEYCODE_STAR -> when {
-                // While typing a word in T9, * goes to the next word, as on Nokia phones.
-                !composer.isEmpty && composer.usesKeys -> { composer.step(1); showWord() }
-                language.cased -> {
-                    finishTap()
-                    setShift(when (shift) {
-                        TouchKeyboardView.Shift.OFF -> TouchKeyboardView.Shift.ONCE
-                        TouchKeyboardView.Shift.ONCE -> TouchKeyboardView.Shift.LOCK
-                        TouchKeyboardView.Shift.LOCK -> TouchKeyboardView.Shift.OFF
-                    })
-                    showBar()
-                }
-            }
+            KeyEvent.KEYCODE_STAR -> nextLetters()
             KeyEvent.KEYCODE_0 -> space()
             KeyEvent.KEYCODE_1 -> if (plain) tap(1, PUNCTUATION, composing = true) else symbolKey()
             else -> when {

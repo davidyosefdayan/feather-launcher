@@ -17,8 +17,21 @@ class Composer(var predictor: Predictor) {
 
     /** The word before this one, for what usually follows it; null at the start of a sentence. */
     var previous: String? = null
-    /** Capitals for T9 words, set when the word starts (start of a sentence, Shift). */
+    /**
+     * Capitals for T9 words, set when the word starts (start of a sentence, Shift). Changed
+     * during a T9 word, the word being typed changes with it.
+     */
     var caps = Caps.NONE
+        set(value) {
+            if (field == value) return
+            field = value
+            if (!usesKeys || isSwiped || isSymbols) return
+            // The same word stays picked, in its new capitals.
+            val was = picked
+            val byHand = pickedByHand
+            update()
+            if (was in choices.indices) { picked = was; pickedByHand = byHand }
+        }
 
     /** What the suggestion bar shows. */
     var choices: List<String> = emptyList()

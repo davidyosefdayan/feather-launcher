@@ -28,8 +28,6 @@ object KeyboardLink : KeyboardHost {
         return true
     }
 
-    override fun hasHeldShortcut(context: Context, keyCode: Int, app: String?) = heldShortcut(context, keyCode, app) != null
-
     private fun heldShortcut(context: Context, keyCode: Int, app: String?) =
         KeyShortcuts.get(context).forKey(keyCode, app, false).firstOrNull { it.press == Press.LONG }
 
