@@ -47,6 +47,22 @@ object CurrentWallpaper {
         )
     }
 
+    /**
+     * The wallpaper's name for the Wallpaper row in Settings, or null when it has none Feather
+     * knows. Reads only settings, so it's quick enough for the main thread.
+     */
+    fun name(context: Context): String? {
+        val prefs = Prefs(context)
+        val sp = sp(context)
+        return when {
+            prefs.weatherWallpaper -> "Weather"
+            prefs.shuffleOn -> "Photo Shuffle"
+            DarkMode.hasPair(context) -> "Light & dark"
+            sp.getString(KEY_IDS, null) != ids(context) -> null
+            else -> sp.getString(KEY_HOME, null) ?: sp.getString(KEY_LOCK, null)
+        }
+    }
+
     /** Weather, Photo Shuffle or the pair, when one of them is on: their picture comes from them. */
     private fun automatic(context: Context, width: Int, height: Int): State? {
         val prefs = Prefs(context)

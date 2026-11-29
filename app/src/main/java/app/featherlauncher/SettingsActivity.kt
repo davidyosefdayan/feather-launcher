@@ -331,6 +331,11 @@ class SettingsActivity : Activity() {
         content.addView(Components.group(this, p, listOf(
             pageRow(p, R.drawable.ic_palette, Page.APPEARANCE,
                 "${prefs.themeMode.label} · ${if (prefs.accentColor == 0) "Wallpaper colors" else "Custom color"}"),
+            // A page of its own, next to Appearance, as on Pixel, Samsung and iPhone.
+            Components.row(this, p, R.drawable.ic_wallpaper, "Wallpaper", subtitle = CurrentWallpaper.name(this),
+                chevron = true, inset = Ui.SPACE_L) {
+                startActivity(Intent(this, WallpaperActivity::class.java))
+            },
             pageRow(p, R.drawable.ic_app_list, Page.APP_LIST,
                 "${if (prefs.drawerCategories) "Categories" else "All apps"} · ${if (prefs.drawerGrid) "Grid" else "List"}"),
             pageRow(p, R.drawable.ic_calendar, Page.CALENDAR, listOfNotNull(
@@ -388,9 +393,6 @@ class SettingsActivity : Activity() {
                     prefs.themeMode = ThemeMode.entries[it]
                     build()
                 }
-            },
-            Components.row(this, p, R.drawable.ic_wallpaper, "Wallpaper", chevron = true, inset = Ui.SPACE_L) {
-                startActivity(Intent(this, WallpaperActivity::class.java))
             },
             Components.row(this, p, R.drawable.ic_palette, "Accent color",
                 if (prefs.accentColor == 0) "From wallpaper" else "Custom", chevron = true, inset = Ui.SPACE_L,
