@@ -94,7 +94,7 @@ class TouchKeyboardView(context: Context) : View(context) {
     private val swipeX = ArrayList<Float>()
     private val swipeY = ArrayList<Float>()
     private val trail = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE; strokeWidth = 4 * density; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
+        style = Paint.Style.STROKE; strokeWidth = 7 * density; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
     }
 
     fun show(language: Language, page: Layouts.Page, languageKey: Boolean) {
