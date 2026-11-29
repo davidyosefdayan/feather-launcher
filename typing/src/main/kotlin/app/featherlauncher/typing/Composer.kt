@@ -59,11 +59,7 @@ class Composer(var predictor: Predictor) {
     val literal: String get() = Letters.withFinals(typed.toString())
 
     fun add(slot: Slot) {
-        if (isSwiped) {
-            // Letters after a swipe change it into a typed word.
-            isSwiped = false
-            pickedByHand = false
-        }
+        if (isSwiped) clear()
         slots += slot
         typed.append(slot.shown)
         update()

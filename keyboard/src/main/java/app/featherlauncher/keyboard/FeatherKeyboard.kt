@@ -306,6 +306,14 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
         page = Layouts.Page.LETTERS
         shift = TouchKeyboardView.Shift.OFF
         updateShift()
+        // Back from allowing the microphone: the app doesn't show the keyboard again on its own,
+        // so it comes back as it was, and listening starts (in onStartInputView).
+        if (voiceAfterPermission && voice.hasPermission && typing) main.post {
+            if (isInputViewShown) return@post
+            touchShown = voiceWithKeys
+            showingForKeys = true
+            requestShowSelf(0)
+        }
     }
 
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
@@ -314,9 +322,10 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
         if (!hasKeypad) touchShown = true
         refresh()
         // Back from allowing the microphone: start listening as asked.
+        // A moment later: the app may restart the text box as it comes back, which would stop it.
         if (voiceAfterPermission && voice.hasPermission) {
             voiceAfterPermission = false
-            startVoice()
+            main.postDelayed({ if (isInputViewShown && typing && !voice.listening) startVoice() }, 400)
         }
     }
 
@@ -405,6 +414,19 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
     }
 
     private fun addToWord(slot: Slot) {
+        // A letter after a swiped word starts the next word, with a space, as on Gboard.
+        if (composer.isSwiped) {
+            val ic = currentInputConnection
+            ic?.beginBatchEdit()
+            finishWord()
+            ic?.commitText(" ", 1)
+            startWord()
+            composer.add(slot)
+            if (shift == TouchKeyboardView.Shift.ONCE) setShift(TouchKeyboardView.Shift.OFF)
+            showWord()
+            ic?.endBatchEdit()
+            return
+        }
         startWord()
         composer.add(slot)
         // Shift once is for one letter.
@@ -1016,6 +1038,7 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
         if (!voice.hasPermission) {
             // Asked in a screen of its own; listening starts when the keyboard is back.
             voiceAfterPermission = true
+            voiceWithKeys = keysOnScreen()
             startActivity(Intent(this, VoicePermissionActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             return
         }
@@ -1076,6 +1099,8 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
 
         /** Voice typing was asked for, waiting on the microphone permission. */
         @Volatile var voiceAfterPermission = false
+        /** Whether the keys were on the screen when the microphone was asked for, to show them again. */
+        @Volatile var voiceWithKeys = false
 
         /** Whether Feather's keyboard is typing in a text box right now. */
         @Volatile var typing = false

@@ -125,11 +125,13 @@ class SuggestionBar(context: Context) : View(context) {
         val h = barHeight.toFloat()
 
         c.message?.let {
-            // Voice typing: a mic in the accent color and what's happening.
-            mic(canvas, pad + barHeight * 0.25f, h / 2, colors.accent)
+            // Voice typing: the mic stays where it's touched, on the right, in the accent color,
+            // with what's happening beside it.
+            val m = RectF(width - h * 1.2f, 0f, width.toFloat(), h)
+            mic(canvas, m.centerX(), m.centerY(), colors.accent)
             textPaint.color = colors.text
             textPaint.typeface = Typeface.DEFAULT
-            canvas.drawText(ellipsize(it, width - pad * 4 - barHeight), width / 2f, centerY(textPaint), textPaint)
+            canvas.drawText(ellipsize(it, m.left - pad * 2), m.left / 2f, centerY(textPaint), textPaint)
             target(RectF(0f, 0f, width.toFloat(), h)) { l?.onMessage() }
             return
         }
@@ -185,8 +187,8 @@ class SuggestionBar(context: Context) : View(context) {
 
     /**
      * Three choices at a time (fewer when they're long), in reading order with lines between. The
-     * picked one is bold; with the number keys it also gets a box, since Left and Right move it,
-     * and the words scroll to keep it in view. Arrows show there are more either side.
+     * picked one, what Space puts in, is bold in a box, the same on the keys and the keypad; Left
+     * and Right move it, and the words scroll to keep it in view. Arrows show there are more.
      */
     private fun drawChoices(canvas: Canvas, left: Float, right: Float) {
         val c = content
@@ -204,7 +206,7 @@ class SuggestionBar(context: Context) : View(context) {
         share = (end - start) / count
         wordsArea.set(start, 0f, end, h)
         maxOffset = (n - count).toFloat().coerceAtLeast(0f)
-        val box = c.status != null
+        val box = c.picked >= 0
         if (box && !dragging) {
             if (c.picked < offset) offset = c.picked.toFloat()
             if (c.picked > offset + count - 1) offset = (c.picked - count + 1).toFloat()
