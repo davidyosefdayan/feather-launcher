@@ -114,6 +114,9 @@ class TouchKeyboardView(context: Context) : View(context) {
         setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), rowHeight * rows.size + gap.roundToInt())
     }
 
+    /** How tall the letter keys are (four rows), so the emoji can take exactly their place. */
+    val lettersHeight get() = rowHeight * 4 + gap.roundToInt()
+
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) = placeKeys()
 
     private fun placeKeys() {

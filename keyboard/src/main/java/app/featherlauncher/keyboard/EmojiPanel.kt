@@ -125,11 +125,12 @@ class EmojiPanel(context: Context) : LinearLayout(context) {
         return if (r.isEmpty()) Emojis.categories else listOf(Emojis.Category("Recent", "🕘", r)) + Emojis.categories
     }
 
-    fun show(colors: KeyboardColors, rowHeight: Int) {
+    /** Shows the emoji in [height], the height of the keys they take the place of, so nothing moves. */
+    fun show(colors: KeyboardColors, rowHeight: Int, height: Int) {
         this.colors = colors
         this.rowHeight = rowHeight
         setBackgroundColor(colors.background)
-        list.layoutParams = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, rowHeight * 3)
+        list.layoutParams = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, height - rowHeight)
         tabs.layoutParams = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, rowHeight)
         // As many emoji in a row as fit at about the size of a key.
         val width = resources.displayMetrics.widthPixels

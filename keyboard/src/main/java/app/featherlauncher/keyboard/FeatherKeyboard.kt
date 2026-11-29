@@ -194,7 +194,7 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
         touch.visibility = if (keys && !emojiShown) View.VISIBLE else View.GONE
         emoji?.let {
             val show = keys && emojiShown
-            if (show && it.visibility != View.VISIBLE) it.show(colors, touch.rowHeight)
+            if (show && it.visibility != View.VISIBLE) it.show(colors, touch.rowHeight, touch.lettersHeight)
             it.visibility = if (show) View.VISIBLE else View.GONE
         }
         touch.show(language, if (numbersOnly && page == Layouts.Page.LETTERS) Layouts.Page.SYMBOLS else page, settings.languages.size > 1)

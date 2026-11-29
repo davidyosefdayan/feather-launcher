@@ -21,8 +21,8 @@ import kotlin.math.roundToInt
  * hint. The words go in reading order (right to left in Hebrew), so Left and Right move the way
  * they point; arrows show there are more.
  *
- * With the emoji showing: a box to search them. While searching, the bar is two rows: what's
- * typed, and the emoji found, to touch.
+ * With the emoji showing: a box to search them. While searching: what's typed, and beside it the
+ * emoji found, to touch.
  *
  * During voice typing: a mic and what's happening.
  */
@@ -91,14 +91,12 @@ class SuggestionBar(context: Context) : View(context) {
 
     fun show(content: Content) {
         if (this.content == content) return
-        val rows = (content.search != null) != (this.content.search != null)
         this.content = content
-        if (rows) requestLayout()
         invalidate()
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), barHeight * (if (content.search != null) 2 else 1))
+        setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), barHeight)
     }
 
     private fun centerY(paint: Paint) = barHeight / 2f - (paint.descent() + paint.ascent()) / 2
@@ -267,27 +265,30 @@ class SuggestionBar(context: Context) : View(context) {
         if (query == null) target(r) { listener?.onTool(Tool.SEARCH) }
     }
 
-    /** Searching: a way back and the search box on top, the emoji found below. */
+    /** Searching, in one row: a way back, the search box, and the emoji found beside it. */
     private fun drawSearch(canvas: Canvas, query: String, found: List<String>) {
         val h = barHeight.toFloat()
-        val back = RectF(0f, 0f, h * 1.2f, h)
+        val back = RectF(0f, 0f, h * 1.1f, h)
         arrowBack(canvas, back.centerX(), back.centerY(), colors.textSecondary)
         target(back) { listener?.onTool(Tool.BACK) }
-        drawSearchBox(canvas, back.right, width.toFloat(), query)
-        val cell = h * 1.1f
-        textPaint.textSize = barHeight * 0.6f
-        textPaint.typeface = Typeface.DEFAULT
-        textPaint.color = colors.text
+        val boxEnd = back.right + width * 0.36f
+        drawSearchBox(canvas, back.right, boxEnd, query)
+        val cell = h * 0.95f
+        val left = boxEnd + pad * 0.3f
         if (found.isEmpty() && query.isNotBlank()) {
-            textPaint.textSize = barHeight * 0.34f
+            textPaint.textSize = barHeight * 0.32f
+            textPaint.typeface = Typeface.DEFAULT
             textPaint.color = colors.textSecondary
-            canvas.drawText("No emoji found", width / 2f, h + centerY(textPaint), textPaint)
+            canvas.drawText(ellipsize("No emoji found", width - left - pad), (left + width) / 2, centerY(textPaint), textPaint)
             return
         }
-        val count = minOf(found.size, (width / cell).toInt())
+        textPaint.textSize = barHeight * 0.55f
+        textPaint.typeface = Typeface.DEFAULT
+        textPaint.color = colors.text
+        val count = minOf(found.size, ((width - left) / cell).toInt())
         for (i in 0 until count) {
-            val r = RectF(i * cell, h, (i + 1) * cell, h * 2)
-            canvas.drawText(found[i], r.centerX(), h + centerY(textPaint), textPaint)
+            val r = RectF(left + i * cell, 0f, left + (i + 1) * cell, h)
+            canvas.drawText(found[i], r.centerX(), centerY(textPaint), textPaint)
             target(r) { listener?.onChoice(i) }
         }
     }
