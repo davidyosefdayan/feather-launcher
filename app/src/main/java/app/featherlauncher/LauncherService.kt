@@ -221,6 +221,7 @@ class LauncherService : AccessibilityService() {
         holds.remove(code)?.let(main::removeCallbacks)
         pressActions.remove(code)
         singles.remove(code)?.let(main::removeCallbacks)
+        watched.remove(code)?.let(main::removeCallbacks)
         if (code in owned) held += code
     }
 
