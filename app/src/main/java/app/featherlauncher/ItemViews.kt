@@ -48,7 +48,12 @@ class AppIconView(context: Context, val item: HomeItem) : LinearLayout(context) 
     private var corner = 0
 
     fun bind(bitmap: Bitmap?, name: String, showLabel: Boolean, locked: Boolean = false, isNew: Boolean = false,
-             badge: Int = 0, iconDp: Int = ICON) {
+             badge: Int = 0, iconDp: Int = ICON, nameScale: Float = 1f) {
+        if (nameScale != shownNameScale) {
+            shownNameScale = nameScale
+            label.setTextSize(TypedValue.COMPLEX_UNIT_SP, NAME_SP * nameScale)
+            label.height = dp(kotlin.math.round(LABEL_HEIGHT * nameScale).toInt())
+        }
         if (iconDp != size || corner != corner(iconDp)) {
             size = iconDp
             corner = corner(iconDp)
@@ -70,6 +75,7 @@ class AppIconView(context: Context, val item: HomeItem) : LinearLayout(context) 
         contentDescription = name
     }
 
+    private var shownNameScale = 1f
     private var shownBitmap: Bitmap? = null
     private var shownMarks: List<Any>? = null
 

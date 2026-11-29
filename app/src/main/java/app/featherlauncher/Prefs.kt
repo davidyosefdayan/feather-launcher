@@ -80,6 +80,16 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("show_labels", true)
         set(value) = sp.edit().putBoolean("show_labels", value).apply()
 
+    /** How big things are on the home screen: the number of columns, and everything sized from them. */
+    var homeSize: HomeSize
+        get() = runCatching { HomeSize.valueOf(sp.getString("home_size", null)!!) }.getOrDefault(HomeSize.MEDIUM)
+        set(value) = sp.edit().putString("home_size", value.name).apply()
+
+    /** The dock under the pages. Turned off, its apps are kept for when it comes back. */
+    var showDock: Boolean
+        get() = sp.getBoolean("show_dock", true)
+        set(value) = sp.edit().putBoolean("show_dock", value).apply()
+
     /** A red badge on apps with notifications (needs notification access). */
     var notificationBadges: Boolean
         get() = sp.getBoolean("notification_badges", true)

@@ -6,6 +6,22 @@ import org.json.JSONObject
 import java.io.File
 import kotlin.math.abs
 
+/** The home screen's size setting: how many columns there are, with everything sized from their width. */
+enum class HomeSize(val label: String, val cols: Int) { SMALL("Small", 5), MEDIUM("Medium", 4), LARGE("Large", 3) }
+
+/**
+ * A home screen grid ([Workspace.gridFor]): its columns and rows, how big things are next to
+ * Medium on a 412 dp wide phone, and whether the dock is shown.
+ */
+data class HomeGrid(val cols: Int, val rows: Int, val scale: Float, val dock: Boolean) {
+    /** The icons (dp), on pages and in the dock: [AppIconView.ICON], or [AppIconView.LARGE_ICON] with no names. */
+    fun icon(names: Boolean) = kotlin.math.round((if (names) AppIconView.ICON else AppIconView.LARGE_ICON) * scale).toInt()
+    val dockHeight get() = kotlin.math.round(Ui.DOCK_HEIGHT * scale).toInt()
+    /** Names grow with the icons, but never get smaller than [AppIconView.NAME_SP], to stay easy to read. */
+    val nameScale get() = maxOf(1f, scale)
+    val labelHeight get() = kotlin.math.round(AppIconView.LABEL_HEIGHT * nameScale).toInt()
+}
+
 /** Something placed on the home screen or in the dock. Positions and sizes are in grid cells. */
 class HomeItem(
     val id: Long,
@@ -70,15 +86,24 @@ class Workspace(context: Context) {
             pageCount = json.optInt("pages", 1).coerceAtLeast(1)
             lastId = json.optLong("lastId")
             items += read(json.getJSONArray("items"))
-            json.optJSONArray("hidden")?.let { pages ->
-                for (i in 0 until pages.length()) {
-                    val o = pages.getJSONObject(i)
-                    hidden += HiddenPage(o.getInt("after").coerceIn(0, pageCount), read(o.getJSONArray("items")).toMutableList())
-                }
-            }
+            readHidden(json)
+            // Saved before there were sizes: always 4 columns, and the rows as they are now.
+            gridCols = json.optInt("cols", 4)
+            gridRows = json.optInt("rows", ROWS)
+            before = json.optJSONObject("before")
+            fitted = json.optString("fitted").ifEmpty { null }
         }.onFailure { isNew = true }
         hidden.removeAll { it.items.isEmpty() }
-        fitToGrid()
+        fitTo(COLS, ROWS)
+    }
+
+    private fun readHidden(json: JSONObject) {
+        json.optJSONArray("hidden")?.let { pages ->
+            for (i in 0 until pages.length()) {
+                val o = pages.getJSONObject(i)
+                hidden += HiddenPage(o.getInt("after").coerceIn(0, pageCount), read(o.getJSONArray("items")).toMutableList())
+            }
+        }
     }
 
     private fun read(array: JSONArray) = (0 until array.length()).map { i ->
@@ -102,36 +127,124 @@ class Workspace(context: Context) {
         }
     }
 
+    /** The columns and rows the layout was last laid out for. */
+    private var gridCols = COLS
+    private var gridRows = ROWS
+
     /**
-     * The rows depend on the screen (see [fitRows]), so after the display size changes, say,
-     * something can reach past the last row. It moves to the first free spot from its page on.
+     * The layout as it was before it was last fitted to another grid, kept while nothing else
+     * has changed since ([fitted] is the layout just after fitting). Trying sizes, or turning the
+     * dock off and on, then always starts from it, and going back to its grid brings it back
+     * just as it was.
      */
-    private fun fitToGrid() {
-        val out = items.filter { !it.inDock && it.y + it.h > ROWS }
+    private var before: JSONObject? = null
+    private var fitted: String? = null
+
+    /**
+     * Fits the layout to [cols] by [rows], after the size setting, the dock or the screen
+     * changed. What no longer fits moves to the first free place from its page on, or onto a
+     * new page; a widget wider or taller than the grid gets narrower or shorter. Nothing is lost.
+     */
+    fun fitTo(cols: Int, rows: Int) {
+        if (cols == gridCols && rows == gridRows) {
+            // Only something saved out of place, by an older version, moves.
+            reflow(cols, rows)
+            return
+        }
+        val untouched = before?.takeIf { fitted == layout().toString() }
+        val original = untouched ?: layout().put("cols", gridCols).put("rows", gridRows)
+        if (untouched != null) restore(untouched)
+        if (cols == gridCols && rows == gridRows) {
+            before = null
+            fitted = null
+            return
+        }
+        before = original
+        reflow(cols, rows)
+        gridCols = cols
+        gridRows = rows
+        fitted = layout().toString()
+    }
+
+    /** Puts back a layout kept in [before]. */
+    private fun restore(json: JSONObject) {
+        items.clear()
+        hidden.clear()
+        pageCount = json.optInt("pages", 1).coerceAtLeast(1)
+        items += read(json.getJSONArray("items"))
+        readHidden(json)
+        gridCols = json.getInt("cols")
+        gridRows = json.getInt("rows")
+    }
+
+    private fun reflow(cols: Int, rows: Int) {
+        // A widget across the whole page stays across it with more columns, rather than leaving
+        // empty places beside it.
+        if (cols > gridCols) (items + hidden.flatMap { it.items }).forEach {
+            if (it.isWidget && !it.inDock && it.x == 0 && it.w == gridCols) it.w = cols
+        }
+        val out = mutableListOf<HomeItem>()
+        for (item in items.filter { !it.inDock }.sortedWith(compareBy({ it.page }, { it.y }, { it.x }))) {
+            item.w = item.w.coerceAtMost(cols)
+            item.h = item.h.coerceAtMost(rows)
+            if (item.x + item.w > cols || item.y + item.h > rows) out += item
+        }
+        // The dock's apps in their order; past its places, they go onto the pages after the rest.
+        on(DOCK).sortedBy { it.x }.forEachIndexed { i, item ->
+            item.x = i
+            if (i >= cols) {
+                item.page = 0
+                out += item
+            }
+        }
         items -= out.toSet()
         for (item in out) {
-            item.h = item.h.coerceAtMost(ROWS)
-            val (page, spot) = (item.page until pageCount).firstNotNullOfOrNull { p -> findSpot(p, item.w, item.h)?.let { p to it } }
-                ?: (addPage() to (0 to 0))
+            val (page, spot) = (item.page until pageCount).firstNotNullOfOrNull { p ->
+                spotAmong(on(p), cols, rows, item.w, item.h, null)?.let { p to it }
+            } ?: (addPage() to (0 to 0))
             item.page = page
             item.x = spot.first
             item.y = spot.second
             items += item
         }
-        // On a hidden page, to a free spot on the same page, or the bottom row if it's full.
-        for (page in hidden) for (item in page.items.filter { it.y + it.h > ROWS }) {
-            item.h = item.h.coerceAtMost(ROWS)
-            val spot = spotAmong(page.items, COLS, ROWS, item.w, item.h, item)
-            item.x = spot?.first ?: item.x
-            item.y = spot?.second ?: (ROWS - item.h)
+        // On a hidden page, to a free place on the same page, or on another hidden page after it.
+        for (page in hidden.toList()) {
+            val moved = page.items.filter { it.x + it.w.coerceAtMost(cols) > cols || it.y + it.h.coerceAtMost(rows) > rows }
+            page.items.forEach { it.w = it.w.coerceAtMost(cols); it.h = it.h.coerceAtMost(rows) }
+            page.items -= moved.toSet()
+            var into = page
+            for (item in moved) {
+                var spot = spotAmong(into.items, cols, rows, item.w, item.h, null)
+                if (spot == null) {
+                    into = HiddenPage(page.after, mutableListOf())
+                    hidden.add(hidden.indexOf(page) + 1, into)
+                    spot = 0 to 0
+                }
+                item.x = spot.first
+                item.y = spot.second
+                into.items += item
+            }
         }
     }
 
-    fun save() {
-        val json = JSONObject().put("pages", pageCount).put("lastId", lastId).put("items", write(items))
+    /** The pages and what's on them, as saved. */
+    private fun layout(): JSONObject {
+        val json = JSONObject().put("pages", pageCount).put("items", write(items))
         if (hidden.isNotEmpty()) json.put("hidden", JSONArray().apply {
             hidden.forEach { put(JSONObject().put("after", it.after).put("items", write(it.items))) }
         })
+        return json
+    }
+
+    fun save() {
+        val json = layout()
+        // Changed since it was fitted: this is the layout now, and the one from before goes.
+        if (before != null && fitted != json.toString()) {
+            before = null
+            fitted = null
+        }
+        json.put("lastId", lastId).put("cols", gridCols).put("rows", gridRows)
+        before?.let { json.put("before", it).put("fitted", fitted) }
         val text = json.toString()
         isNew = false
         // Written in the background (in order, so the last save wins), and only when something changed.
@@ -153,7 +266,7 @@ class Workspace(context: Context) {
     }
 
     fun add(page: Int, x: Int, y: Int, w: Int, h: Int, type: HomeItem.Type, ref: String): HomeItem =
-        HomeItem(nextId(), page, x, y, w, h, type, ref).also { items += it }
+        HomeItem(nextId(), page, x, y, w.coerceAtMost(cols(page)), h.coerceAtMost(rows(page)), type, ref).also { items += it }
 
     fun on(page: Int) = items.filter { it.page == page }
 
@@ -256,56 +369,66 @@ class Workspace(context: Context) {
         private val writer = java.util.concurrent.Executors.newSingleThreadExecutor()
 
         const val DOCK = -1
-        const val COLS = 4
-        /**
-         * Rows on each page: as many as keeps the cells about square, so a 2 by 2 widget is a
-         * square on every screen, but never so many that an icon and its name don't fit in a
-         * cell. Set once at startup.
-         */
-        var ROWS = 5
+
+        /** The grid in use, from the size setting, the dock and the screen; set by [fitGrid]. */
+        var grid = HomeGrid(4, 5, 1f, true)
             private set
+        val COLS get() = grid.cols
+        /** The dock has a place for each column, so its icons sit under the pages' columns. */
+        val DOCK_COLS get() = grid.cols
+        val ROWS get() = grid.rows
 
         /** Space above the first row; the page's outline while dragging starts here. */
         const val PAGE_TOP = 6
-        /** The screen's width (dp), set by [fitRows]. */
-        private var widthDp = 0f
-
-        /**
-         * How much smaller the home screen's icons and the dock are on a narrow screen: enough
-         * that the dock has as much room between its icons as at its edges, and an icon with its
-         * highlight fits its column. 1 where they fit as they are.
-         */
-        private fun scale(names: Boolean): Float {
-            if (widthDp == 0f) return 1f
-            val icon = if (names) AppIconView.ICON else AppIconView.LARGE_ICON
-            // Pages are inset from the screen's edges as much as the dock is.
-            val width = widthDp - 2 * Ui.BAR_MARGIN
-            // The dock's icons and the gaps beside them, each as wide as the room above them.
-            val dock = width / (DOCK_COLS * icon + (DOCK_COLS + 1) * (Ui.DOCK_HEIGHT - icon) / 2f)
-            val page = (width / COLS - 2 * AppIconView.INSET) / icon
-            return minOf(1f, dock, page)
-        }
+        /** A column's width (dp) on a 412 dp wide phone in Medium (4 columns): what the icons' sizes are for. */
+        private const val BASE_COLUMN = 95f
+        /** Fewer rows than this and the size gets smaller to fit them. */
+        private const val MIN_ROWS = 3
 
         /** The home screen's icons (dp), on pages and in the dock: [AppIconView.ICON], or [AppIconView.LARGE_ICON] with no names. */
-        fun icon(names: Boolean) = ((if (names) AppIconView.ICON else AppIconView.LARGE_ICON) * scale(names)).toInt()
+        fun icon(names: Boolean) = grid.icon(names)
 
-        /** The dock's height (dp): [Ui.DOCK_HEIGHT], made as much smaller as the icons. */
-        fun dockHeight(names: Boolean) = kotlin.math.round(Ui.DOCK_HEIGHT * scale(names)).toInt()
+        /** The dock's height (dp): [Ui.DOCK_HEIGHT] to the size of the icons. */
+        fun dockHeight() = grid.dockHeight
 
-        fun fitRows(activity: android.app.Activity) {
+        /**
+         * Works out the grid for this screen, the size setting and the dock. Returns true when
+         * it's not the one in use before.
+         */
+        fun fitGrid(activity: android.app.Activity, prefs: Prefs): Boolean {
+            val next = gridFor(activity, prefs.homeSize, prefs.showDock)
+            if (next == grid) return false
+            grid = next
+            return true
+        }
+
+        /**
+         * The grid for [size] and the dock on this screen. The size sets the columns; the icons,
+         * their names and the dock are sized from a column's width, as on a 412 dp wide phone in
+         * Medium; and there are as many rows as keep the cells about square, as long as an icon
+         * and its name fit in each. Where that leaves fewer than [MIN_ROWS] rows (Large on a
+         * short screen), everything gets a little smaller until they fit.
+         */
+        fun gridFor(activity: android.app.Activity, size: HomeSize, dock: Boolean): HomeGrid {
             val window = activity.windowManager.currentWindowMetrics
             val bars = window.windowInsets.getInsets(android.view.WindowInsets.Type.systemBars())
             val density = activity.resources.displayMetrics.density
-            widthDp = window.bounds.width() / density
-            // The page's share of the screen (see activity_home.xml): all but the system bars, the
-            // page's top margin and [PAGE_TOP], the page dots, and the dock with its bottom margin.
-            // Counted with names, so turning them off doesn't change the rows.
-            val pageDp = (window.bounds.height() - bars.top - bars.bottom) / density - 8 - PAGE_TOP - 20 - dockHeight(true) - 16
-            // The least height of a cell: an icon with its highlight, its name, and a little room.
-            val minCell = icon(true) + 2 * AppIconView.INSET + AppIconView.LABEL_HEIGHT + 4
-            val cellDp = (widthDp - 2 * Ui.BAR_MARGIN) / COLS
-            ROWS = kotlin.math.round(pageDp / cellDp).toInt().coerceAtMost((pageDp / minCell).toInt()).coerceIn(3, 7)
+            val widthDp = window.bounds.width() / density
+            val heightDp = (window.bounds.height() - bars.top - bars.bottom) / density
+            val column = (widthDp - 2 * Ui.BAR_MARGIN) / size.cols
+            // The page's share of the screen (see activity_home.xml): all but the page's top margin
+            // and [PAGE_TOP], the page dots, and the dock with its bottom margin (or the margin alone).
+            fun rows(g: HomeGrid, dock: Boolean): Int {
+                val page = heightDp - 8 - PAGE_TOP - 20 - (if (dock) g.dockHeight else 0) - 16
+                // The least height of a cell: an icon with its highlight, its name, and a little room.
+                val minCell = g.icon(true) + 2 * AppIconView.INSET + g.labelHeight + 4
+                return minOf(kotlin.math.round(page / column).toInt(), (page / minCell).toInt())
+            }
+            // Sized with the dock, so turning it off adds room for rows without changing the icons.
+            var scale = column / BASE_COLUMN
+            while (scale > 0.5f && rows(HomeGrid(size.cols, 0, scale, true), true) < MIN_ROWS) scale -= 0.02f
+            val g = HomeGrid(size.cols, 0, scale, dock)
+            return HomeGrid(size.cols, rows(g, dock).coerceAtLeast(MIN_ROWS), scale, dock)
         }
-        const val DOCK_COLS = 4
     }
 }
