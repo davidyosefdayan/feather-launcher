@@ -847,11 +847,10 @@ class WallpaperActivity : Activity() {
         private fun apply(lock: Boolean, home: Boolean, blur: Boolean) {
             // The screens that get the picture as it is.
             val which = (if (lock) WallpaperManager.FLAG_LOCK else 0) or (if (home && !blur) WallpaperManager.FLAG_SYSTEM else 0)
-            // A wallpaper set on its own replaces the pair (otherwise the next mode switch would
-            // undo it) and the Weather wallpaper (which would replace it when the sky changes).
-            // A screen that isn't set here keeps their picture, so a copy of it is kept first.
+            // A wallpaper set here replaces Weather (which would replace it when the sky changes)
+            // and Photo Shuffle. A screen that isn't set here keeps their picture, so a copy of
+            // it is kept first.
             CurrentWallpaper.keep(this@WallpaperActivity)
-            if (home) DarkMode.clearPair(this@WallpaperActivity)
             WeatherWallpaper.stop(this@WallpaperActivity)
             Shuffle.stop(this@WallpaperActivity)
             val cropped = image.visibleArea(targetSize()) ?: return

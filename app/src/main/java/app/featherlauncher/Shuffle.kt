@@ -88,9 +88,8 @@ object Shuffle {
         prefs.shuffleIndex = -1
         prefs.shuffleLast = 0
         downloads(context).deleteRecursively()
-        // One wallpaper that changes by itself at a time, and none of the light and dark pair.
+        // One wallpaper that changes by itself at a time.
         WeatherWallpaper.stop(context)
-        DarkMode.clearPair(context)
         next(context, force = true, done = done)
     }
 

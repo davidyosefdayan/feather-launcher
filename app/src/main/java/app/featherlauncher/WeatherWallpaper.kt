@@ -26,8 +26,6 @@ object WeatherWallpaper {
         prefs.weatherWallpaper = true
         prefs.weatherWallpaperScene = null
         Shuffle.stop(context)
-        // A wallpaper of its own replaces the light and dark pair.
-        DarkMode.clearPair(context)
         refresh(context, done)
     }
 

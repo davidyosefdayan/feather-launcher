@@ -9,7 +9,7 @@ import java.io.File
 /**
  * What the lock and home screens show now, for the top of the wallpaper page. Android doesn't
  * let an app read the phone's wallpaper, so this is worked out from what Feather itself set:
- * drawn or read from Weather, Photo Shuffle or the light and dark pair while one of them is on,
+ * drawn or read from Weather or Photo Shuffle while one of them is on,
  * and otherwise from a small copy kept each time a wallpaper is set here ([set]). Android numbers
  * every wallpaper it's given; when the numbers aren't the ones from Feather's last wallpaper,
  * another app set it and there's no picture to show.
@@ -57,13 +57,12 @@ object CurrentWallpaper {
         return when {
             prefs.weatherWallpaper -> "Weather"
             prefs.shuffleOn -> "Photo Shuffle"
-            DarkMode.hasPair(context) -> "Light & dark"
             sp.getString(KEY_IDS, null) != ids(context) -> null
             else -> sp.getString(KEY_HOME, null) ?: sp.getString(KEY_LOCK, null)
         }
     }
 
-    /** Weather, Photo Shuffle or the pair, when one of them is on: their picture comes from them. */
+    /** Weather or Photo Shuffle, when one of them is on: their picture comes from them. */
     private fun automatic(context: Context, width: Int, height: Int): State? {
         val prefs = Prefs(context)
         return when {
@@ -77,16 +76,12 @@ object CurrentWallpaper {
                 val picture = Shuffle.current(context)?.let { small(it, width) }
                 State("Photo Shuffle", "${prefs.shuffleCollection ?: "Your photos"} · ${prefs.shuffleEvery.label}", picture, picture)
             }
-            DarkMode.hasPair(context) -> {
-                val picture = small(DarkMode.pairFile(context, DarkMode.isNight(context)), width)
-                State("Light & dark", "Changes with dark mode", picture, picture)
-            }
             else -> null
         }
     }
 
     /**
-     * Called just before Weather, Photo Shuffle or the pair is turned off without a new wallpaper
+     * Called just before Weather or Photo Shuffle is turned off without a new wallpaper
      * replacing it on both screens: its picture stays on the phone, so a copy of it is kept.
      */
     fun keep(context: Context) {
@@ -104,7 +99,7 @@ object CurrentWallpaper {
      * ([WallpaperManager.FLAG_LOCK], [WallpaperManager.FLAG_SYSTEM]); [home] is the home
      * screen's own picture when it differs (the blurred one).
      */
-    fun set(context: Context, which: Int, picture: Bitmap, label: String, home: Bitmap? = null) {
+    fun set(context: Context, which: Int, picture: Bitmap, label: String?, home: Bitmap? = null) {
         runCatching {
             if (which and WallpaperManager.FLAG_LOCK != 0) write(context, lock = true, picture, label)
             if (home != null || which and WallpaperManager.FLAG_SYSTEM != 0) write(context, lock = false, home ?: picture, label)
