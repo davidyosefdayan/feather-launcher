@@ -13,6 +13,15 @@ interface KeyboardHost {
      */
     fun onKeyHeld(context: Context, keyCode: Int, app: String?): Boolean = false
 
+    /** Whether holding [keyCode] in [app] does an app shortcut, so the bar knows what holding it does. */
+    fun hasHeldShortcut(context: Context, keyCode: Int, app: String?): Boolean = false
+
+    /** Goes back, as the Back key does, for holding Back while typing. Returns false if it can't. */
+    fun goBack(context: Context): Boolean = false
+
+    /** Opens the keyboard's settings. */
+    fun openSettings(context: Context) {}
+
     /** Names to suggest as words, such as the person's contacts. Called off the main thread. */
     fun names(context: Context): List<String> = emptyList()
 

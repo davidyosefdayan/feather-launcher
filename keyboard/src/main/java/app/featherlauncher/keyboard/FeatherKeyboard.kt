@@ -1,5 +1,6 @@
 package app.featherlauncher.keyboard
 
+import android.content.Intent
 import android.content.res.Configuration
 import android.inputmethodservice.InputMethodService
 import android.os.Handler
@@ -23,7 +24,7 @@ import kotlin.math.roundToInt
  * into the same word with the same suggestions. Pressing keys shows only the suggestion bar;
  * touching a text box shows the keys on the screen too.
  */
-class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, SuggestionBar.Listener {
+class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, SuggestionBar.Listener, EmojiPanel.Listener, VoiceTyping.Listener {
     /** What the number keys type. */
     private enum class Mode { T9, ABC, NUMBERS }
 
@@ -35,6 +36,8 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
     private var root: LinearLayout? = null
     private var bar: SuggestionBar? = null
     private var touch: TouchKeyboardView? = null
+    private var emoji: EmojiPanel? = null
+    private lateinit var voice: VoiceTyping
 
     private var mode = Mode.T9
     /** The text box only takes numbers (a phone number, a code). */
@@ -49,6 +52,18 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
     private var page = Layouts.Page.LETTERS
     /** Set while asking Android to show the keyboard for a key press, so the touch keys stay hidden. */
     private var showingForKeys = false
+    /** Emoji are showing in place of the keys. */
+    private var emojiShown = false
+
+    /** Voice typing: a space to put before what's heard, and a message for the bar after it stops. */
+    private var voicePrefix = ""
+    private var voiceMessage: String? = null
+    private val clearVoiceMessage = Runnable { voiceMessage = null; showBar() }
+
+    /** Back in apps that don't send it as a key press (see [BackKey]). */
+    private val backKey = BackKey(onPress = { delete() }, onHold = { holdBack() })
+    /** Back was held: the keyboard is going away, and Back is the app's again. */
+    private var leaving = false
 
     /** Words to choose from after a word and a space, from what usually follows it. */
     private var nextWords: List<String> = emptyList()
@@ -77,6 +92,14 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
         composer = Composer(TypingData.predictor(this, language))
         TypingData.loadNames(this)
         hasKeypad = findKeypad()
+        voice = VoiceTyping(this, this)
+    }
+
+    override fun onDestroy() {
+        voice.stop()
+        backKey.unregister()
+        main.removeCallbacksAndMessages(null)
+        super.onDestroy()
     }
 
     // region Showing
@@ -96,10 +119,12 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
     override fun onCreateInputView(): View {
         val bar = SuggestionBar(this).also { it.listener = this; bar = it }
         val touch = TouchKeyboardView(this).also { it.listener = this; touch = it }
+        val emoji = EmojiPanel(this).also { it.listener = this; it.visibility = View.GONE; emoji = it }
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(bar)
             addView(touch)
+            addView(emoji)
             root = this
         }
     }
@@ -131,6 +156,7 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
 
     /** Shows the keyboard for typing with the number keys: just the suggestion bar. */
     private fun showForKeys() {
+        emojiShown = false
         if (touchShown) {
             touchShown = false
             refresh()
@@ -153,7 +179,13 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
         val screen = resources.displayMetrics.heightPixels
         bar.barHeight = (screen * 0.06f).roundToInt().coerceIn((30 * density).roundToInt(), (40 * density).roundToInt())
         touch.rowHeight = ((screen * 0.40f - bar.barHeight) / 4).roundToInt().coerceIn((34 * density).roundToInt(), (50 * density).roundToInt())
-        touch.visibility = if (touchShown || !hasKeypad) View.VISIBLE else View.GONE
+        val keys = touchShown || !hasKeypad
+        touch.visibility = if (keys && !emojiShown) View.VISIBLE else View.GONE
+        emoji?.let {
+            val show = keys && emojiShown
+            if (show && it.visibility != View.VISIBLE) it.show(colors, touch.rowHeight)
+            it.visibility = if (show) View.VISIBLE else View.GONE
+        }
         touch.show(language, if (numbersOnly && page == Layouts.Page.LETTERS) Layouts.Page.SYMBOLS else page, settings.languages.size > 1)
         touch.shift = shift
         touch.enterAction = enterAction()
@@ -162,28 +194,41 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
 
     private fun showBar() {
         val bar = bar ?: return
-        val status = if (touchShown || !hasKeypad) null else status()
-        if (!composer.isEmpty) bar.show(composer.choices, composer.picked, status)
-        else bar.show(nextWords, -1, status)
+        val keys = touchShown || !hasKeypad
+        val message = if (voice.listening) "Speak now" else voiceMessage
+        val status = if (keys) null else status()
+        val choices = if (!composer.isEmpty) composer.choices else nextWords
+        val picked = if (!composer.isEmpty) composer.picked else -1
+        val tools = if (!keys) emptyList() else SuggestionBar.Tool.entries.filter { it != SuggestionBar.Tool.VOICE || voice.isAvailable }
+        bar.show(choices, picked, status, if (keys) null else hint(), tools, message)
+        backKey.update(window, backDeletes())
     }
 
     /**
-     * What the number keys type, as the bar's label shows it: "T9 Abc", "abc", "123", with the
-     * language first when there's more than one ("EN T9 abc", "עב T9").
+     * What the number keys type, as the bar's label shows it: "T9", "T9 Abc", "abc", "123", with
+     * the language after it when there's more than one ("T9 · English").
      */
     private fun status(): String {
         val typing = when (mode) {
-            Mode.NUMBERS -> return "123"
-            Mode.T9 -> ("T9" + caseLabel())
-            Mode.ABC -> if (language.cased) caseLabel().trim() else language.alphabetLabel
+            Mode.NUMBERS -> "123"
+            Mode.T9 -> if (language.cased && shift != TouchKeyboardView.Shift.OFF) "T9 ${caseLabel()}" else "T9"
+            Mode.ABC -> if (language.cased) caseLabel() else language.alphabetLabel
         }
-        return if (settings.languages.size > 1) "${language.label} $typing" else typing
+        return if (settings.languages.size > 1 && mode != Mode.NUMBERS) "$typing · ${language.name}" else typing
     }
 
-    private fun caseLabel(): String = if (!language.cased) "" else when (shift) {
-        TouchKeyboardView.Shift.LOCK -> " ABC"
-        TouchKeyboardView.Shift.ONCE -> " Abc"
-        TouchKeyboardView.Shift.OFF -> " abc"
+    private fun caseLabel(): String = when (shift) {
+        TouchKeyboardView.Shift.LOCK -> "ABC"
+        TouchKeyboardView.Shift.ONCE -> "Abc"
+        TouchKeyboardView.Shift.OFF -> "abc"
+    }
+
+    /** What the bar says when there's nothing to choose from while typing with the number keys. */
+    private fun hint(): String? {
+        if (numbersOnly) return null
+        val holdForLanguage = settings.languages.size > 1 &&
+            host?.hasHeldShortcut(this, KeyEvent.KEYCODE_POUND, currentInputEditorInfo?.packageName) != true
+        return if (holdForLanguage) "# changes mode, hold for language" else "# changes mode"
     }
 
     // endregion
@@ -220,13 +265,22 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
 
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
         super.onStartInputView(info, restarting)
+        leaving = false
         if (!hasKeypad) touchShown = true
         refresh()
+        // Back from allowing the microphone: start listening as asked.
+        if (voiceAfterPermission && voice.hasPermission) {
+            voiceAfterPermission = false
+            startVoice()
+        }
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
+        endVoice()
         finishTap()
         finishWord()
+        emojiShown = false
+        backKey.unregister()
         super.onFinishInputView(finishingInput)
     }
 
@@ -439,6 +493,7 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         val ic = currentInputConnection
         if (ic == null || !typing) return super.onKeyDown(keyCode, event)
+        if (isTypingKey(keyCode) || keyCode == KeyEvent.KEYCODE_DEL || keyCode == KeyEvent.KEYCODE_BACK) endVoice()
         if (isTypingKey(keyCode)) {
             if (!hasKeypad && event.device?.isVirtual == false) hasKeypad = true
             if (event.repeatCount == 0) {
@@ -449,6 +504,16 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
             return true
         }
         when (keyCode) {
+            // With the number keys, Back deletes while there's something to delete, as on keypad
+            // phones; held, it goes back.
+            KeyEvent.KEYCODE_BACK -> if (backDeletes()) {
+                if (event.repeatCount == 0) {
+                    event.startTracking()
+                    tracked += keyCode
+                    held -= keyCode
+                }
+                return true
+            }
             KeyEvent.KEYCODE_DEL -> {
                 if (composer.isEmpty && tapKey == -1 && lastCorrection == null && ic.getTextBeforeCursor(1, 0).isNullOrEmpty() && ic.getSelectedText(0).isNullOrEmpty()) {
                     // Nothing to delete: the key does what it does in the app (often going back).
@@ -481,6 +546,10 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
     override fun onKeyLongPress(keyCode: Int, event: KeyEvent): Boolean {
         if (keyCode !in tracked) return super.onKeyLongPress(keyCode, event)
         held += keyCode
+        if (keyCode == KeyEvent.KEYCODE_BACK) {
+            holdBack()
+            return true
+        }
         // The app's shortcut for holding the key comes first; without one, the keyboard's own.
         if (host?.onKeyHeld(this, keyCode, currentInputEditorInfo?.packageName) == true) return true
         when (keyCode) {
@@ -503,8 +572,28 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
         if (!tracked.remove(keyCode)) return super.onKeyUp(keyCode, event)
         if (held.remove(keyCode)) return true
         if (event.isCanceled) return true
-        press(keyCode)
+        if (keyCode == KeyEvent.KEYCODE_BACK) delete() else press(keyCode)
         return true
+    }
+
+    /**
+     * Back held while typing: the keyboard goes away and the app goes back, as if the box were
+     * empty. Hidden first, or going back would only hide it.
+     */
+    private fun holdBack() {
+        leaving = true
+        finishTap()
+        finishWord()
+        backKey.unregister()
+        requestHideSelf(0)
+        main.postDelayed({ host?.goBack(this) }, 150)
+    }
+
+    /** Whether Back deletes: typing with the number keys, with something to delete. */
+    private fun backDeletes(): Boolean {
+        if (leaving || !isInputViewShown || touchShown || !hasKeypad) return false
+        val ic = currentInputConnection ?: return false
+        return !composer.isEmpty || tapKey != -1 || !ic.getTextBeforeCursor(1, 0).isNullOrEmpty() || !ic.getSelectedText(0).isNullOrEmpty()
     }
 
     private fun isTypingKey(keyCode: Int) =
@@ -618,6 +707,7 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
     // region Touch
 
     override fun onLetter(c: Char, near: List<Pair<Char, Int>>) {
+        endVoice()
         cancelTapIfComposing()
         if (plain) {
             currentInputConnection?.commitText(c.toString(), 1)
@@ -632,11 +722,13 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
     }
 
     override fun onText(text: String) {
+        endVoice()
         cancelTapIfComposing()
         typeText(text)
     }
 
     override fun onKey(kind: Key.Kind) {
+        endVoice()
         cancelTapIfComposing()
         when (kind) {
             Key.Kind.SHIFT -> setShift(when (shift) {
@@ -661,6 +753,7 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
 
     override fun onChoice(index: Int) {
         val ic = currentInputConnection ?: return
+        endVoice()
         if (!composer.isEmpty) {
             composer.pick(index)
             finishWord()
@@ -687,11 +780,116 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
         refresh()
     }
 
+    override fun onTool(tool: SuggestionBar.Tool) {
+        when (tool) {
+            SuggestionBar.Tool.EMOJI -> {
+                emojiShown = !emojiShown
+                refresh()
+            }
+            SuggestionBar.Tool.VOICE -> startVoice()
+            SuggestionBar.Tool.SETTINGS -> {
+                finishTap()
+                finishWord()
+                host?.openSettings(this)
+            }
+        }
+    }
+
+    // endregion
+
+    // region Emoji
+
+    override fun onEmoji(emoji: String) {
+        endVoice()
+        finishTap()
+        finishWord()
+        currentInputConnection?.commitText(emoji, 1)
+        autoSpace = false
+        lastCorrection = null
+        nextWords = emptyList()
+        showBar()
+    }
+
+    override fun onDelete() = delete()
+
+    override fun onLetters() {
+        emojiShown = false
+        refresh()
+    }
+
+    // endregion
+
+    // region Voice typing
+
+    private fun startVoice() {
+        finishTap()
+        finishWord()
+        main.removeCallbacks(clearVoiceMessage)
+        voiceMessage = null
+        if (!voice.isAvailable) return showVoiceMessage(VoiceTyping.UNAVAILABLE)
+        if (!voice.hasPermission) {
+            // Asked in a screen of its own; listening starts when the keyboard is back.
+            voiceAfterPermission = true
+            startActivity(Intent(this, VoicePermissionActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            return
+        }
+        nextWords = emptyList()
+        val before = currentInputConnection?.getTextBeforeCursor(1, 0)?.toString().orEmpty()
+        voicePrefix = if (before.isNotEmpty() && !before.last().isWhitespace()) " " else ""
+        voice.start(if (language.code == "he") "he-IL" else "en-US", language.englishName)
+        showBar()
+    }
+
+    override fun onHeard(text: String, final: Boolean) {
+        val ic = currentInputConnection ?: return
+        if (text.isBlank()) {
+            if (final) ic.finishComposingText()
+            return
+        }
+        var heard = text
+        // The start of a sentence gets its capital, as typed words do.
+        if (shift == TouchKeyboardView.Shift.ONCE && language.cased) heard = heard.replaceFirstChar { it.uppercaseChar() }
+        ic.setComposingText(voicePrefix + heard, 1)
+        if (final) {
+            ic.finishComposingText()
+            updateShift()
+        }
+    }
+
+    override fun onVoiceStopped(error: String?) {
+        if (error != null) showVoiceMessage(error) else showBar()
+    }
+
+    private fun showVoiceMessage(message: String) {
+        voiceMessage = message
+        showBar()
+        main.removeCallbacks(clearVoiceMessage)
+        main.postDelayed(clearVoiceMessage, 2500)
+    }
+
+    /** Touching the bar while listening stops it; what was said so far is kept. */
+    override fun onMessage() {
+        if (voice.listening) voice.finishSpeaking()
+        else clearVoiceMessage.run()
+    }
+
+    /** Typing while listening: keeps what was heard so far and stops. */
+    private fun endVoice() {
+        if (voiceMessage != null) { main.removeCallbacks(clearVoiceMessage); voiceMessage = null }
+        if (!voice.listening) return
+        voice.stop()
+        currentInputConnection?.finishComposingText()
+        showBar()
+    }
+
     // endregion
 
     companion object {
         /** Set by the app when it starts. */
         @Volatile var host: KeyboardHost? = null
+
+        /** Voice typing was asked for, waiting on the microphone permission. */
+        @Volatile var voiceAfterPermission = false
 
         /** Whether Feather's keyboard is typing in a text box right now. */
         @Volatile var typing = false

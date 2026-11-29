@@ -1,8 +1,10 @@
 package app.featherlauncher
 
 import android.Manifest
+import android.accessibilityservice.AccessibilityService
 import android.app.Application
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.provider.ContactsContract
 import app.featherlauncher.keyboard.FeatherKeyboard
@@ -17,13 +19,29 @@ class FeatherApp : Application() {
     }
 }
 
-/** What the keyboard gets from the launcher: shortcuts for held keys, contact names and the theme's colors. */
+/** What the keyboard gets from the launcher: shortcuts for held keys, going back, settings, contact names and the theme's colors. */
 object KeyboardLink : KeyboardHost {
     /** Holding a key while typing does its Feather shortcut, as it does everywhere else. */
     override fun onKeyHeld(context: Context, keyCode: Int, app: String?): Boolean {
-        val shortcut = KeyShortcuts.get(context).forKey(keyCode, app, false).firstOrNull { it.press == Press.LONG } ?: return false
+        val shortcut = heldShortcut(context, keyCode, app) ?: return false
         KeyActionRunner.run(context, shortcut.action, LauncherService.running)
         return true
+    }
+
+    override fun hasHeldShortcut(context: Context, keyCode: Int, app: String?) = heldShortcut(context, keyCode, app) != null
+
+    private fun heldShortcut(context: Context, keyCode: Int, app: String?) =
+        KeyShortcuts.get(context).forKey(keyCode, app, false).firstOrNull { it.press == Press.LONG }
+
+    override fun goBack(context: Context): Boolean =
+        LauncherService.running?.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK) == true
+
+    override fun openSettings(context: Context) {
+        context.startActivity(
+            Intent(context, SettingsActivity::class.java)
+                .putExtra(SettingsActivity.EXTRA_PAGE, SettingsActivity.Page.KEYBOARD.name)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
     }
 
     override fun names(context: Context): List<String> {

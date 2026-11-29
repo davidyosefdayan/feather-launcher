@@ -3,7 +3,7 @@ package app.featherlauncher.keyboard
 import app.featherlauncher.typing.Language
 
 /** A key on the touch keyboard: what it does, what it shows, and how wide it is (a letter is 1). */
-class Key(val kind: Kind, val label: String = "", val width: Float = 1f) {
+class Key(val kind: Kind, val label: String = "", val width: Float = 1f, /** What holding it types (a digit on the top row). */ val hold: String? = null) {
     enum class Kind { LETTER, TEXT, SHIFT, DELETE, SYMBOLS, MORE_SYMBOLS, LETTERS, LANGUAGE, SPACE, ENTER, GAP }
 
     /** The character a letter key types. */
@@ -33,12 +33,12 @@ object Layouts {
     private fun letters(language: Language): List<List<Key>> {
         val (top, middle, bottom) = language.touchRows
         return if (language.cased) listOf(
-            letterRow(top),
+            letterRow(top, digits = true),
             listOf(Key(Key.Kind.GAP, width = 0.5f)) + letterRow(middle) + Key(Key.Kind.GAP, width = 0.5f),
             listOf(Key(Key.Kind.SHIFT, width = 1.5f)) + letterRow(bottom) + Key(Key.Kind.DELETE, width = 1.5f),
         ) else listOf(
             // No Shift without capitals: Delete goes at the end of the top row, as on Gboard.
-            letterRow(top) + Key(Key.Kind.DELETE, width = 10f - top.length),
+            letterRow(top, digits = true) + Key(Key.Kind.DELETE, width = 10f - top.length),
             letterRow(middle),
             listOf(Key(Key.Kind.GAP, width = (10f - bottom.length) / 2)) + letterRow(bottom) + Key(Key.Kind.GAP, width = (10f - bottom.length) / 2),
         )
@@ -53,6 +53,9 @@ object Layouts {
         Key(Key.Kind.ENTER, width = 1.5f),
     )
 
-    private fun letterRow(letters: String) = letters.map { Key(Key.Kind.LETTER, it.toString()) }
+    /** A row of letters; on the top row, holding one types a digit, 1 to 0 from the left, as on Gboard. */
+    private fun letterRow(letters: String, digits: Boolean = false) = letters.mapIndexed { i, c ->
+        Key(Key.Kind.LETTER, c.toString(), hold = if (digits && i < 10) "1234567890"[i].toString() else null)
+    }
     private fun texts(symbols: String) = symbols.map { Key(Key.Kind.TEXT, it.toString()) }
 }

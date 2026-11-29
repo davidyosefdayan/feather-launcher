@@ -121,7 +121,10 @@ class TouchKeyboardView(context: Context) : View(context) {
             canvas.drawRoundRect(rect, radius, radius, keyPaint)
             val ink = if (action) colors.onAccent else colors.text
             when (key.kind) {
-                Key.Kind.LETTER -> label(canvas, rect, if (shift != Shift.OFF && language.cased) key.label.uppercase() else key.label, ink, 0.46f)
+                Key.Kind.LETTER -> {
+                    label(canvas, rect, if (shift != Shift.OFF && language.cased) key.label.uppercase() else key.label, ink, 0.46f)
+                    key.hold?.let { corner(canvas, rect, it) }
+                }
                 Key.Kind.TEXT -> label(canvas, rect, key.label, ink, 0.42f)
                 Key.Kind.SYMBOLS, Key.Kind.MORE_SYMBOLS, Key.Kind.LETTERS -> label(canvas, rect, key.label, ink, 0.32f, bold = true)
                 Key.Kind.SPACE -> label(canvas, rect, language.name, colors.textSecondary, 0.30f)
@@ -140,6 +143,14 @@ class TouchKeyboardView(context: Context) : View(context) {
         textPaint.typeface = if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
         val y = rect.centerY() - (textPaint.descent() + textPaint.ascent()) / 2
         canvas.drawText(text, rect.centerX(), y, textPaint)
+    }
+
+    /** The small digit in a key's corner, typed by holding it. */
+    private fun corner(canvas: Canvas, rect: RectF, text: String) {
+        textPaint.color = colors.textSecondary
+        textPaint.textSize = rowHeight * 0.22f
+        textPaint.typeface = Typeface.DEFAULT
+        canvas.drawText(text, rect.right - rowHeight * 0.14f, rect.top + rowHeight * 0.24f, textPaint)
     }
 
     private fun iconScale() = rowHeight * 0.18f
@@ -274,6 +285,15 @@ class TouchKeyboardView(context: Context) : View(context) {
                 }
                 repeating = repeat
                 handler.postDelayed(repeat, 400)
+            }
+            Key.Kind.LETTER -> key.hold?.let { digit ->
+                val hold = Runnable {
+                    heldDone = true
+                    performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                    listener?.onText(digit)
+                }
+                held = hold
+                handler.postDelayed(hold, 400)
             }
             Key.Kind.LANGUAGE, Key.Kind.SPACE -> {
                 val hold = Runnable {
