@@ -212,6 +212,57 @@ object Components {
             setOnClickListener { onClick() }
         }
 
+    /**
+     * The top bar of every full screen, so they all work the same way (see CONTRIBUTING.md):
+     * Back, or Close for a screen that's dismissed, at the top left, then the title, then the
+     * screen's one main action at the top right, made with [actionButton]. It reaches up behind
+     * the status bar by [top].
+     */
+    fun topBar(
+        ctx: Context,
+        p: Palette,
+        top: Int,
+        title: String,
+        close: Boolean = false,
+        color: Int = p.text,
+        action: View? = null,
+        onNav: () -> Unit,
+    ) = LinearLayout(ctx).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        minimumHeight = dp(ctx, 64) + top
+        setPadding(dp(ctx, Ui.SPACE_S), top, dp(ctx, Ui.SPACE_L), 0)
+        addView(ImageView(ctx).apply {
+            setImageResource(if (close) R.drawable.ic_close else R.drawable.ic_arrow_back)
+            imageTintList = ColorStateList.valueOf(color)
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            background = if (color == p.text) Ui.pressable(ctx, Ui.RADIUS_PILL) else Ui.pressable(ctx, Ui.RADIUS_PILL, focusColor = color)
+            isFocusable = true
+            contentDescription = if (close) "Close" else "Back"
+            setOnClickListener { onNav() }
+        }, LinearLayout.LayoutParams(dp(ctx, 48), dp(ctx, 48)))
+        addView(TextView(ctx).apply {
+            text = title
+            style(TextStyle.Title, color)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            if (color != p.text) setShadowLayer(dp(ctx, 4).toFloat(), 0f, 0f, 0x88000000.toInt())
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+            marginStart = dp(ctx, Ui.SPACE_S)
+            marginEnd = dp(ctx, Ui.SPACE_S)
+        })
+        if (action != null) addView(action, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(ctx, 44)))
+    }
+
+    /** The main action at the top right of a [topBar]: filled, named after what it does. */
+    fun actionButton(ctx: Context, p: Palette, text: String, danger: Boolean = false, onClick: () -> Unit) =
+        pillButton(ctx, text, if (danger) p.danger else p.accent, p.onAccent, onClick).apply {
+            // Room to spare: at some screen densities the text draws a little wider than it measures.
+            minWidth = dp(ctx, 80)
+            setPadding(dp(ctx, Ui.SPACE_L + 4), 0, dp(ctx, Ui.SPACE_L + 6), 0)
+        }
+
     fun pillButton(ctx: Context, text: String, fill: Int, color: Int, onClick: () -> Unit) = TextView(ctx).apply {
         this.text = text
         gravity = Gravity.CENTER
@@ -236,6 +287,8 @@ object Components {
         options: List<Pair<String, View?>>,
         selected: Int,
         footer: View? = null,
+        /** How big each option's picture is (dp): small for a dot or a shape, bigger for a drawing. */
+        previewSize: Int = 22,
         onPick: (Int) -> Unit,
     ) {
         val column = LinearLayout(ctx).apply {
@@ -246,12 +299,14 @@ object Components {
             column.addView(LinearLayout(ctx).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                minimumHeight = dp(ctx, ROW_HEIGHT)
+                minimumHeight = dp(ctx, maxOf(ROW_HEIGHT, previewSize + Ui.SPACE_M * 2))
                 setPadding(dp(ctx, Ui.SPACE_XL), 0, dp(ctx, Ui.SPACE_XL), 0)
                 background = Ui.pressable(ctx, 0)
                 isFocusable = true
                 if (preview != null) {
-                    addView(preview, LinearLayout.LayoutParams(dp(ctx, 22), dp(ctx, 22)).apply { marginEnd = dp(ctx, Ui.SPACE_L) })
+                    // A drawing of the screen is as wide as the phone's shape makes it.
+                    val width = if (preview is OptionPicture) ViewGroup.LayoutParams.WRAP_CONTENT else dp(ctx, previewSize)
+                    addView(preview, LinearLayout.LayoutParams(width, dp(ctx, previewSize)).apply { marginEnd = dp(ctx, Ui.SPACE_L) })
                 }
                 addView(TextView(ctx).apply {
                     text = label
@@ -519,4 +574,185 @@ object Components {
     const val ROW_HEIGHT = 54
     /** How many rows of a long checklist are made before it opens, and how many at a time after. */
     private const val ROWS_FIRST = 20
+}
+
+/**
+ * A small drawing of a choice, for options a word can't show: a phone in light or dark, the app
+ * list with categories or all apps, apps in a grid or a list. Drawn in the phone's own shape,
+ * on one set of measurements (an edge margin, an icon size and the gap between icons) so every
+ * line and icon lines up.
+ */
+@android.annotation.SuppressLint("ViewConstructor")
+class OptionPicture(context: Context, private val kind: Kind, private val p: Palette) : View(context) {
+    enum class Kind { THEME_PHONE, THEME_LIGHT, THEME_DARK, CATEGORIES, ALL_APPS, GRID, LIST }
+
+    private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+    private val r = android.graphics.RectF()
+
+    init {
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+
+    /** The phone's width over its height. */
+    private val shape = resources.displayMetrics.let { minOf(it.widthPixels, it.heightPixels).toFloat() / maxOf(it.widthPixels, it.heightPixels) }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val h = MeasureSpec.getSize(heightMeasureSpec)
+        val w = if (MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.EXACTLY) MeasureSpec.getSize(widthMeasureSpec) else Math.round(h * shape)
+        setMeasuredDimension(w, h)
+    }
+
+    override fun onDraw(canvas: android.graphics.Canvas) {
+        // The phone, in its own shape, as tall as the picture.
+        val h = height.toFloat()
+        val w = minOf(width.toFloat(), h * shape)
+        val x0 = (width - w) / 2
+        val corner = w * 0.2f
+
+        // One grid for everything inside: the edge margin, three icons across and their gap.
+        val margin = w * 0.13f
+        val inner = w - 2 * margin
+        val icon = inner / (3 + 2 * GAP)
+        val gap = icon * GAP
+        val left = x0 + margin
+
+        val dark = kind == Kind.THEME_DARK
+        val screen = when (kind) {
+            Kind.THEME_LIGHT, Kind.THEME_PHONE -> LIGHT
+            Kind.THEME_DARK -> DARK
+            else -> p.surface
+        }
+        val textColor = if (dark) 0xFFFFFFFF.toInt() else if (kind == Kind.THEME_LIGHT || kind == Kind.THEME_PHONE) 0xFF1B1C1F.toInt() else p.text
+        val ink = (textColor and 0xFFFFFF) or 0x47000000
+        val strong = (textColor and 0xFFFFFF) or 0xD9000000.toInt()
+
+        r.set(x0, 0f, x0 + w, h)
+        paint.style = android.graphics.Paint.Style.FILL
+        paint.color = screen
+        canvas.drawRoundRect(r, corner, corner, paint)
+        if (kind == Kind.THEME_PHONE) {
+            // Light on the left, dark on the right: it follows the phone.
+            canvas.save()
+            canvas.clipRect(x0 + w / 2, 0f, x0 + w, h)
+            paint.color = DARK
+            canvas.drawRoundRect(r, corner, corner, paint)
+            canvas.restore()
+        }
+
+        // The page's title, then what's under it, all from the same left edge.
+        val titleH = icon * 0.42f
+        var y = margin * 1.3f
+        fun bar(x: Float, top: Float, width: Float, height: Float, color: Int) {
+            paint.color = color
+            r.set(x, top, x + width, top + height)
+            canvas.drawRoundRect(r, height / 2, height / 2, paint)
+        }
+        fun icons(top: Float, rows: Int, count: Int = rows * 3): Float {
+            for (i in 0 until count) {
+                val col = i % 3
+                val row = i / 3
+                paint.color = ink
+                r.set(left + col * (icon + gap), top + row * (icon + gap), left + col * (icon + gap) + icon, top + row * (icon + gap) + icon)
+                canvas.drawRoundRect(r, icon * 0.3f, icon * 0.3f, paint)
+            }
+            return top + rows * (icon + gap) - gap
+        }
+
+        when (kind) {
+            Kind.THEME_PHONE, Kind.THEME_LIGHT, Kind.THEME_DARK -> {
+                // A settings page: its title, then rows in two rounded groups. Match phone is
+                // the light page with its right half dark.
+                fun page(darkPage: Boolean) {
+                    val text = if (darkPage) 0xFFFFFFFF.toInt() else 0xFF1B1C1F.toInt()
+                    val lines = (text and 0xFFFFFF) or 0x47000000
+                    val group = if (darkPage) 0xFF3A3B3F.toInt() else 0xFFE4E2DF.toInt()
+                    paint.color = if (darkPage) DARK else LIGHT
+                    r.set(x0, 0f, x0 + w, h)
+                    canvas.drawRoundRect(r, corner, corner, paint)
+                    var top = margin * 1.3f
+                    bar(left, top, inner * 0.6f, titleH, lines)
+                    top += titleH + gap * 1.4f
+                    val lineH = icon * 0.26f
+                    val rowH = icon * 0.78f
+                    for (rows in listOf(3, 2)) {
+                        paint.color = group
+                        r.set(left - margin * 0.35f, top, left + inner + margin * 0.35f, top + rows * rowH + gap)
+                        canvas.drawRoundRect(r, icon * 0.35f, icon * 0.35f, paint)
+                        for (i in 0 until rows) {
+                            val cy = top + gap / 2 + i * rowH + rowH / 2
+                            bar(left, cy - lineH / 2, inner * if (i == rows - 1) 0.5f else 0.78f, lineH, lines)
+                        }
+                        top += rows * rowH + gap + gap * 1.2f
+                    }
+                }
+                page(dark)
+                if (kind == Kind.THEME_PHONE) {
+                    canvas.save()
+                    canvas.clipRect(x0 + w / 2, 0f, x0 + w, h)
+                    page(true)
+                    canvas.restore()
+                }
+            }
+            Kind.CATEGORIES -> {
+                bar(left, y, inner * 0.6f, titleH, ink)
+                y += titleH + gap * 1.4f
+                icons(y, rows = 2, count = 5)
+                // The categories as round tabs in a bar along the bottom, the open one filled.
+                val barH = icon * 0.95f
+                val barTop = h - margin - barH
+                bar(left - margin * 0.35f, barTop, inner + margin * 0.7f, barH, (textColor and 0xFFFFFF) or 0x1A000000)
+                val dot = barH * 0.22f
+                val firstX = left - margin * 0.35f + barH / 2
+                val step = (inner + margin * 0.7f - barH) / 3
+                for (i in 0 until 4) {
+                    paint.color = if (i == 0) strong else ink
+                    canvas.drawCircle(firstX + i * step, barTop + barH / 2, dot, paint)
+                }
+            }
+            Kind.ALL_APPS -> {
+                bar(left, y, inner * 0.6f, titleH, ink)
+                y += titleH + gap * 1.4f
+                // Filter chips, All picked.
+                val chipH = icon * 0.5f
+                bar(left, y, icon, chipH, strong)
+                bar(left + icon + gap, y, inner - icon - gap, chipH, ink)
+                y += chipH + gap * 1.4f
+                icons(y, rows = 4)
+            }
+            Kind.GRID -> {
+                bar(left, y, inner * 0.6f, titleH, ink)
+                y += titleH + gap * 1.4f
+                icons(y, rows = 4)
+            }
+            Kind.LIST -> {
+                bar(left, y, inner * 0.6f, titleH, ink)
+                y += titleH + gap * 1.4f
+                val small = icon * 0.62f
+                for (i in 0 until 5) {
+                    paint.color = ink
+                    r.set(left, y, left + small, y + small)
+                    canvas.drawRoundRect(r, small * 0.3f, small * 0.3f, paint)
+                    val lineH = small * 0.4f
+                    bar(left + small + gap, y + (small - lineH) / 2, inner * if (i % 2 == 0) 0.6f else 0.45f, lineH, ink)
+                    y += small + gap
+                }
+            }
+        }
+
+        // The phone's edge.
+        paint.style = android.graphics.Paint.Style.STROKE
+        paint.strokeWidth = resources.displayMetrics.density
+        paint.color = (p.text and 0xFFFFFF) or 0x2E000000
+        val half = paint.strokeWidth / 2
+        r.set(x0 + half, half, x0 + w - half, h - half)
+        canvas.drawRoundRect(r, corner, corner, paint)
+        paint.style = android.graphics.Paint.Style.FILL
+    }
+
+    companion object {
+        /** The gap between icons, as a share of an icon. */
+        private const val GAP = 0.32f
+        private const val LIGHT = 0xFFF4F3F1.toInt()
+        private const val DARK = 0xFF2A2B2E.toInt()
+    }
 }

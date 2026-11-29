@@ -204,6 +204,13 @@ class Prefs(context: Context) {
     var shuffleCollection: String?
         get() = sp.getString("shuffle_collection", null)
         set(value) = sp.edit().putString("shuffle_collection", value).apply()
+    /** The album Photo Shuffle goes through (its id in the phone's photos, and its name), or null. */
+    var shuffleAlbum: String?
+        get() = sp.getString("shuffle_album", null)
+        set(value) = sp.edit().putString("shuffle_album", value).apply()
+    var shuffleAlbumName: String?
+        get() = sp.getString("shuffle_album_name", null)
+        set(value) = sp.edit().putString("shuffle_album_name", value).apply()
     var shuffleIndex: Int
         get() = sp.getInt("shuffle_index", -1)
         set(value) = sp.edit().putInt("shuffle_index", value).apply()

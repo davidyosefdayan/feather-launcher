@@ -184,6 +184,7 @@ class SettingsActivity : Activity() {
 
         val page = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val header = header(p)
+        topBar = header
         page.addView(header)
         val tint = Ui.scrollTint(header, p.surface, p.surfaceScrolled)
         content = LinearLayout(this).apply {
@@ -228,43 +229,29 @@ class SettingsActivity : Activity() {
         })
     }
 
-    /** The back arrow and the page's title. It reaches up behind the status bar, so its tint does too. */
-    private fun header(p: Palette) = LinearLayout(this).apply {
-        orientation = LinearLayout.HORIZONTAL
-        gravity = Gravity.CENTER_VERTICAL
-        minimumHeight = dp(64) + insets.top
-        setPadding(dp(Ui.SPACE_S), insets.top, dp(Ui.SPACE_L), 0)
-        addView(ImageView(this@SettingsActivity).apply {
-            setImageResource(R.drawable.ic_arrow_back)
-            imageTintList = android.content.res.ColorStateList.valueOf(p.text)
-            scaleType = ImageView.ScaleType.CENTER_INSIDE
-            background = Ui.pressable(this@SettingsActivity, Ui.RADIUS_PILL)
-            isFocusable = true
-            contentDescription = "Back"
-            setOnClickListener { back() }
-        }, LinearLayout.LayoutParams(dp(48), dp(48)))
-        addView(TextView(this@SettingsActivity).apply {
-            text = when (current) {
-                Page.SHORTCUT -> if (draft?.original == null) "New shortcut" else "Edit shortcut"
-                Page.FILTER -> if (filterIsNew) "New filter" else "Edit filter"
-                Page.LIMIT -> limitId?.let { AppLimits.get(this@SettingsActivity).find(it) }?.name ?: current.title
-                else -> current.title
-            }
-            style(TextStyle.Title, p.text)
-            setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 22f)
-        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            marginStart = dp(Ui.SPACE_S)
-        })
-        // The app grid is tried out first, as on Pixel: it only changes when Apply is pressed.
-        if (current == Page.GRID) {
-            addView(View(this@SettingsActivity), LinearLayout.LayoutParams(0, 0, 1f))
-            addView(Components.pillButton(this@SettingsActivity, "Apply", p.accent, p.onAccent) {
-                gridPick?.let { prefs.homeSize = it }
-                gridPick = null
-                open(Page.HOME)
-            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)))
-        }
+    private lateinit var topBar: LinearLayout
+
+    /** Puts the page's main action at the top right, as on every screen. */
+    internal fun barAction(text: String, onClick: () -> Unit) {
+        topBar.addView(Components.actionButton(this, palette, text, onClick = onClick),
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)))
     }
+
+    /** The page's top bar: Back, the title, and on App grid the Apply button. */
+    private fun header(p: Palette) = Components.topBar(this, p, insets.top,
+        when (current) {
+            Page.SHORTCUT -> if (draft?.original == null) "New shortcut" else "Edit shortcut"
+            Page.FILTER -> if (filterIsNew) "New filter" else "Edit filter"
+            Page.LIMIT -> limitId?.let { AppLimits.get(this).find(it) }?.name ?: current.title
+            else -> current.title
+        },
+        // The app grid is tried out first, as on Pixel: it only changes when Apply is pressed.
+        action = if (current != Page.GRID) null else Components.actionButton(this, p, "Apply") {
+            gridPick?.let { prefs.homeSize = it }
+            gridPick = null
+            open(Page.HOME)
+        },
+    ) { back() }
 
     /** The app grid size picked on its page, until Apply (null: the one in use). */
     internal var gridPick: HomeSize? = null
@@ -416,7 +403,9 @@ class SettingsActivity : Activity() {
         val shape = prefs.iconShape
         content.addView(Components.group(this, p, listOf(
             Components.row(this, p, R.drawable.ic_theme, "Theme", prefs.themeMode.label, chevron = true, inset = Ui.SPACE_L) {
-                Components.choiceSheet(this, p, overlays, "Theme", ThemeMode.entries.map { it.label to null }, prefs.themeMode.ordinal) {
+                val pictures = listOf(OptionPicture.Kind.THEME_PHONE, OptionPicture.Kind.THEME_LIGHT, OptionPicture.Kind.THEME_DARK)
+                Components.choiceSheet(this, p, overlays, "Theme", ThemeMode.entries.mapIndexed { i, mode -> mode.label to OptionPicture(this, pictures[i], p) },
+                    prefs.themeMode.ordinal, previewSize = PICTURE) {
                     prefs.themeMode = ThemeMode.entries[it]
                     build()
                 }
@@ -612,14 +601,18 @@ class SettingsActivity : Activity() {
         content.addView(Components.group(this, p, listOf(
             Components.row(this, p, R.drawable.ic_list_style, "Style", styles[if (prefs.drawerCategories) 0 else 1],
                 chevron = true, inset = Ui.SPACE_L) {
-                Components.choiceSheet(this, p, overlays, "App list style", styles.map { it to null }, if (prefs.drawerCategories) 0 else 1) {
+                val pictures = listOf(OptionPicture.Kind.CATEGORIES, OptionPicture.Kind.ALL_APPS)
+                Components.choiceSheet(this, p, overlays, "App list style", styles.mapIndexed { i, it -> it to OptionPicture(this, pictures[i], p) },
+                    if (prefs.drawerCategories) 0 else 1, previewSize = PICTURE) {
                     prefs.drawerCategories = it == 0
                     build()
                 }
             },
             Components.row(this, p, R.drawable.ic_grid, "Show apps as", layouts[if (prefs.drawerGrid) 0 else 1],
                 chevron = true, inset = Ui.SPACE_L) {
-                Components.choiceSheet(this, p, overlays, "Show apps as", layouts.map { it to null }, if (prefs.drawerGrid) 0 else 1) {
+                val pictures = listOf(OptionPicture.Kind.GRID, OptionPicture.Kind.LIST)
+                Components.choiceSheet(this, p, overlays, "Show apps as", layouts.mapIndexed { i, it -> it to OptionPicture(this, pictures[i], p) },
+                    if (prefs.drawerGrid) 0 else 1, previewSize = PICTURE) {
                     prefs.drawerGrid = it == 0
                     build()
                 }
@@ -966,6 +959,8 @@ class SettingsActivity : Activity() {
         private const val SWATCHES_PER_ROW = 5
         /** A swatch's size, in dp. */
         private const val SWATCH = 48
+        /** The drawings in choice sheets: Theme, App list style. */
+        private const val PICTURE = 72
         /** Marks the swatch in use, so the keypad starts on it. */
         private const val SELECTED = "selected"
         private const val REQUEST_CONTACT = 31

@@ -74,7 +74,7 @@ object CurrentWallpaper {
             }
             prefs.shuffleOn -> {
                 val picture = Shuffle.current(context)?.let { small(it, width) }
-                State("Photo Shuffle", "${prefs.shuffleCollection ?: "Your photos"} · ${prefs.shuffleEvery.label}", picture, picture)
+                State("Photo Shuffle", "${Shuffle.sourceName(prefs)} · ${prefs.shuffleEvery.label}", picture, picture)
             }
             else -> null
         }

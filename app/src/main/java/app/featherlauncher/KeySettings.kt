@@ -206,22 +206,21 @@ class KeySettings(private val s: SettingsActivity) {
         }
 
         val ready = key != null && draft.action != null && (draft.scope != Scope.APP || draft.app != null)
-        content.addView(LinearLayout(s).apply {
+        s.barAction("Save") {
+            if (!ready) {
+                Toast.makeText(s, when {
+                    key == null -> "Choose a key first"
+                    draft.action == null -> "Choose an action first"
+                    else -> "Choose the app it works in"
+                }, Toast.LENGTH_SHORT).show()
+                return@barAction
+            }
+            save(draft)
+        }
+        if (draft.original != null) content.addView(LinearLayout(s).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(s.dp(Ui.SPACE_L), s.dp(Ui.SPACE_XL), s.dp(Ui.SPACE_L), 0)
-            addView(Components.pillButton(s, if (draft.original == null) "Add shortcut" else "Save",
-                if (ready) p.accent else p.surfaceHigh, if (ready) p.onAccent else p.textTertiary) {
-                if (!ready) {
-                    Toast.makeText(s, when {
-                        key == null -> "Choose a key first"
-                        draft.action == null -> "Choose an action first"
-                        else -> "Choose the app it works in"
-                    }, Toast.LENGTH_SHORT).show()
-                    return@pillButton
-                }
-                save(draft)
-            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, s.dp(48)))
-            if (draft.original != null) {
+            run {
                 addView(TextView(s).apply {
                     text = "Delete shortcut"
                     gravity = Gravity.CENTER
