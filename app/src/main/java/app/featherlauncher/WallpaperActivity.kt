@@ -243,7 +243,7 @@ class WallpaperActivity : Activity() {
         content.addView(colors())
         content.addView(Components.group(this, p, listOf(
             Components.row(this, p, R.drawable.ic_open_external, "Other wallpaper apps",
-                subtitle = "Live wallpapers and other pickers", chevron = true, inset = Ui.SPACE_L) {
+                subtitle = "Includes live wallpapers", chevron = true, inset = Ui.SPACE_L) {
                 runCatching { startActivity(Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), "Wallpaper")) }
             },
         )).apply { (layoutParams as? ViewGroup.MarginLayoutParams)?.topMargin = dp(Ui.SPACE_XL) })
@@ -387,11 +387,11 @@ class WallpaperActivity : Activity() {
         orientation = LinearLayout.HORIZONTAL
         val on = Prefs(this@WallpaperActivity).weatherWallpaper
         listOf(
-            captioned(weatherCard(), "Weather", if (on) "In use" else "Updates both screens"),
+            captioned(weatherCard(), "Weather", if (on) "In use" else "Home and lock screens"),
             captioned(card("Your photo") { pickPhoto() }.apply {
                 addView(centeredIcon(R.drawable.ic_photo), FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
             }, "Your photo", "From the phone"),
-            captioned(shuffleCard(), "Photo Shuffle", if (Prefs(this@WallpaperActivity).shuffleOn) "In use" else "Rotates photos automatically"),
+            captioned(shuffleCard(), "Photo Shuffle", if (Prefs(this@WallpaperActivity).shuffleOn) "In use" else "Changes photos automatically"),
         ).forEachIndexed { i, v ->
             addView(v, LinearLayout.LayoutParams(dp(FEATURED_WIDTH), ViewGroup.LayoutParams.WRAP_CONTENT).apply { if (i > 0) marginStart = dp(Ui.SPACE_M) })
         }
@@ -409,16 +409,30 @@ class WallpaperActivity : Activity() {
             val bitmap = WeatherScene.draw(dp(FEATURED_WIDTH), tall(FEATURED_WIDTH), sky, WeatherWallpaper.timeOfDay(place))
             main.post { picture.setImageBitmap(bitmap) }
         }.start()
-        return card("Weather wallpaper") {
+        return card("Weather wallpaper") { weatherPreview() }.apply { addView(picture, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)) }
+    }
+
+    /**
+     * Weather full screen, as it looks now, before it's set, like every other wallpaper. It
+     * can't be moved or zoomed: Feather draws it to fit, and it goes on both screens.
+     */
+    private fun weatherPreview() {
+        val (w, h) = targetSize()
+        loadInto("Weather", null, onSet = { done ->
             WeatherWallpaper.start(this) { ok ->
                 if (ok) {
                     startActivity(Intent(this, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                     finish()
                 } else {
+                    done()
                     Toast.makeText(this, "Couldn't set the wallpaper", Toast.LENGTH_SHORT).show()
                 }
             }
-        }.apply { addView(picture, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)) }
+        }) {
+            val place = ClockInfo(this).place()
+            val sky = place?.let { Weather.at(it) {} }?.sky ?: Sky.PARTLY
+            WeatherScene.draw(w, h, sky, WeatherWallpaper.timeOfDay(place))
+        }
     }
 
     /** Photo Shuffle: a fan of the photos it would use. Opens its sheet. */
@@ -608,8 +622,9 @@ class WallpaperActivity : Activity() {
     }
 
     /** Shows the preview right away with a loading note, then the picture once [load] returns it. */
-    private fun loadInto(title: String, source: String?, load: () -> Bitmap?) {
-        val p = Preview(title, source)
+    /** [onSet] replaces choosing the screens, for a wallpaper that always goes on both; it's given a way to undo the "Setting…". */
+    private fun loadInto(title: String, source: String?, onSet: ((done: () -> Unit) -> Unit)? = null, load: () -> Bitmap?) {
+        val p = Preview(title, source, onSet)
         preview = p
         root.addView(p.view)
         io.execute {
@@ -618,7 +633,7 @@ class WallpaperActivity : Activity() {
                 if (preview !== p) return@post
                 if (bitmap == null) {
                     closePreview()
-                    Toast.makeText(this, "Couldn't open that picture", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, "Couldn't load the photo", Toast.LENGTH_SHORT).show()
                 } else {
                     p.show(bitmap)
                 }
@@ -643,7 +658,7 @@ class WallpaperActivity : Activity() {
      * Full screen: the picture (dragged to reposition), a mock clock and dock so it's clear how
      * the home screen will look, and the button to set it.
      */
-    private inner class Preview(private val title: String, source: String?) {
+    private inner class Preview(private val title: String, source: String?, private val onSet: ((done: () -> Unit) -> Unit)? = null) {
         private val image = PanImage()
         private val loadingNote = TextView(this@WallpaperActivity).apply {
             text = "Loading…"
@@ -659,7 +674,15 @@ class WallpaperActivity : Activity() {
             background = Ui.rounded(this@WallpaperActivity, 0x66000000, Ui.RADIUS_PILL)
             visibility = View.GONE
         }
-        private val setButton = Components.pillButton(this@WallpaperActivity, "Set wallpaper", 0xFFFFFFFF.toInt(), 0xFF1B1C1F.toInt()) { chooseWhere() }
+        private val setButton: TextView = Components.pillButton(this@WallpaperActivity, "Set wallpaper", 0xFFFFFFFF.toInt(), 0xFF1B1C1F.toInt()) {
+            val set = onSet ?: return@pillButton chooseWhere()
+            setButton.isEnabled = false
+            setButton.text = "Setting…"
+            set {
+                setButton.text = "Set wallpaper"
+                setButton.isEnabled = true
+            }
+        }
 
         val view: View = FrameLayout(this@WallpaperActivity).apply {
             setBackgroundColor(0xFF000000.toInt())
@@ -742,7 +765,9 @@ class WallpaperActivity : Activity() {
         fun show(bitmap: Bitmap) {
             loadingNote.visibility = View.GONE
             image.setPicture(bitmap)
-            hint.visibility = View.VISIBLE
+            // A picture drawn to fit the screen has nothing to move or zoom.
+            image.fixed = onSet != null
+            hint.visibility = if (onSet != null) View.GONE else View.VISIBLE
             image.onMoved = { hint.animate().alpha(0f).setDuration(200).start() }
             setButton.isEnabled = true
             setButton.alpha = 1f
@@ -881,6 +906,8 @@ class WallpaperActivity : Activity() {
     /** A picture that fills the screen; it can be pinched bigger and dragged to choose which part shows. */
     private inner class PanImage : View(this@WallpaperActivity), OwnsDrag {
         private var bitmap: Bitmap? = null
+        /** Shown as it is, not moved or zoomed. */
+        var fixed = false
         private val matrix = Matrix()
         /** The smallest the picture goes: just covering the screen. */
         private var cover = 1f
@@ -933,6 +960,7 @@ class WallpaperActivity : Activity() {
 
         @android.annotation.SuppressLint("ClickableViewAccessibility")
         override fun onTouchEvent(event: MotionEvent): Boolean {
+            if (fixed) return false
             val b = bitmap ?: return false
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {

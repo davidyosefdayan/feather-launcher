@@ -330,7 +330,7 @@ class SettingsActivity : Activity() {
         content.addView(spacer())
         content.addView(Components.group(this, p, listOf(
             pageRow(p, R.drawable.ic_palette, Page.APPEARANCE,
-                "${prefs.themeMode.label} · ${if (prefs.accentColor == 0) "Wallpaper colors" else accentName()}"),
+                "${prefs.themeMode.label} · ${if (prefs.accentColor == 0) "Match wallpaper" else accentName()}"),
             // A page of its own, next to Appearance, as on Pixel, Samsung and iPhone.
             Components.row(this, p, R.drawable.ic_wallpaper, "Wallpaper", subtitle = CurrentWallpaper.name(this),
                 chevron = true, inset = Ui.SPACE_L) {
@@ -575,7 +575,7 @@ class SettingsActivity : Activity() {
     private fun accentName(): String {
         val c = prefs.accentColor
         return when {
-            c == 0 -> "From wallpaper"
+            c == 0 -> "Match wallpaper"
             c in Palette.wallpaperColors(this) -> "Wallpaper color"
             else -> ACCENT_PRESETS.firstOrNull { presetColor(it.second) == c }?.first ?: "Custom"
         }
