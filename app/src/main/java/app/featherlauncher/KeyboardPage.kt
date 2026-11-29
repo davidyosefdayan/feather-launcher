@@ -69,7 +69,7 @@ class KeyboardPage(private val s: SettingsActivity) {
         content.addView(s.spacer())
         val keypad = settings.keypadTyping
         content.addView(Components.group(s, p, listOf(
-            Components.toggleRow(s, p, R.drawable.ic_dialpad, "Type with the number keys", keypad) {
+            Components.toggleRow(s, p, R.drawable.ic_dialpad, "T9", keypad) {
                 settings.keypadTyping = it
                 s.build()
             },
@@ -80,7 +80,7 @@ class KeyboardPage(private val s: SettingsActivity) {
                 "1 types symbols and emoji.\n" +
                 "Hold a key to type it, or to run its shortcut if it has one."
         } else {
-            "The keyboard stays on the screen, and the number keys type numbers."
+            "The number keys type numbers, and you type words on the screen."
         }))
     }
 
