@@ -84,7 +84,7 @@ object KeyActionRunner {
             KeyEvent.KEYCODE_BACK -> (context as? AccessibilityService)?.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
             KeyEvent.KEYCODE_HOME -> (context as? AccessibilityService)?.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
             else -> {
-                // Numbers, * and #: typed into the text box being edited, if there is one.
+                // * and #: typed into the text box being edited, if there is one.
                 if (!KeyShortcuts.typesInTextBoxes(keyCode) || (context as? LauncherService)?.type(KeyShortcuts.typed(keyCode)) != true) return false
             }
         }

@@ -178,14 +178,16 @@ class KeyShortcuts private constructor(context: Context) {
             KeyEvent.KEYCODE_CAMERA, KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_HOME,
         )
 
-        /** Keys that type a character, which can still be typed into a text box after being held back. */
-        fun typesInTextBoxes(keyCode: Int) = isNumber(keyCode) || keyCode == KeyEvent.KEYCODE_STAR || keyCode == KeyEvent.KEYCODE_POUND
+        /**
+         * Star and pound: held back for a shortcut, a quick press of one is typed into the text box
+         * for it. (A number isn't held back in a text box at all: a T9 keyboard needs it.)
+         */
+        fun typesInTextBoxes(keyCode: Int) = keyCode == KeyEvent.KEYCODE_STAR || keyCode == KeyEvent.KEYCODE_POUND
 
         /** The character a key in [typesInTextBoxes] types. */
         fun typed(keyCode: Int) = when (keyCode) {
             KeyEvent.KEYCODE_STAR -> "*"
-            KeyEvent.KEYCODE_POUND -> "#"
-            else -> (keyCode - KeyEvent.KEYCODE_0).toString()
+            else -> "#"
         }
 
         /** "Star (*)", "Volume up", "Call": what the key is called on the settings page. */
