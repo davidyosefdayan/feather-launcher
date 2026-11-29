@@ -273,7 +273,9 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
 
     override fun onStartInput(info: EditorInfo, restarting: Boolean) {
         super.onStartInput(info, restarting)
-        typing = true
+        // A view that only wants key presses, not a text box (the launcher's search bar picked
+        // with the keypad, terminals): its keys are left to it, as they come.
+        typing = info.inputType != InputType.TYPE_NULL
         cursor = info.initialSelEnd
         cancelTap()
         composer.clear()
