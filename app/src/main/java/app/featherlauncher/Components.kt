@@ -347,7 +347,7 @@ object Components {
     }
 
     /** A rounded check box: an outline when off, filled with the accent and a check when on. */
-    private fun checkBox(ctx: Context, p: Palette, on: Boolean) = ImageView(ctx).apply {
+    fun checkBox(ctx: Context, p: Palette, on: Boolean) = ImageView(ctx).apply {
         val off = Ui.rounded(ctx, 0, 6).apply { setStroke(dp(ctx, 2), p.textTertiary) }
         val onBg = Ui.rounded(ctx, p.accent, 6)
         background = android.graphics.drawable.StateListDrawable().apply {
