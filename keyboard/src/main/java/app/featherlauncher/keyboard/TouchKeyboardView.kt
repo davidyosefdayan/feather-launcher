@@ -241,32 +241,11 @@ class TouchKeyboardView(context: Context) : View(context) {
         if (shift == Shift.LOCK) canvas.drawLine(cx - s * 0.6f, cy + s * 1.6f, cx + s * 0.6f, cy + s * 1.6f, iconPaint)
     }
 
-    private fun deleteIcon(canvas: Canvas, rect: RectF, color: Int) {
-        val s = iconScale()
-        val cx = rect.centerX()
-        val cy = rect.centerY()
-        path.reset()
-        path.moveTo(cx - s * 1.6f, cy)
-        path.lineTo(cx - s * 0.7f, cy - s)
-        path.lineTo(cx + s * 1.5f, cy - s)
-        path.lineTo(cx + s * 1.5f, cy + s)
-        path.lineTo(cx - s * 0.7f, cy + s)
-        path.close()
-        iconPaint.color = color
-        canvas.drawPath(path, iconPaint)
-        canvas.drawLine(cx - s * 0.1f, cy - s * 0.4f, cx + s * 0.7f, cy + s * 0.4f, iconPaint)
-        canvas.drawLine(cx + s * 0.7f, cy - s * 0.4f, cx - s * 0.1f, cy + s * 0.4f, iconPaint)
-    }
+    private fun deleteIcon(canvas: Canvas, rect: RectF, color: Int) =
+        Icons.draw(context, canvas, R.drawable.kb_delete, rect.centerX(), rect.centerY(), rowHeight * 0.5f, color)
 
-    private fun globeIcon(canvas: Canvas, rect: RectF, color: Int) {
-        val s = iconScale() * 1.15f
-        val cx = rect.centerX()
-        val cy = rect.centerY()
-        iconPaint.color = color
-        canvas.drawCircle(cx, cy, s, iconPaint)
-        canvas.drawOval(cx - s * 0.45f, cy - s, cx + s * 0.45f, cy + s, iconPaint)
-        canvas.drawLine(cx - s, cy, cx + s, cy, iconPaint)
-    }
+    private fun globeIcon(canvas: Canvas, rect: RectF, color: Int) =
+        Icons.draw(context, canvas, R.drawable.kb_language, rect.centerX(), rect.centerY(), rowHeight * 0.5f, color)
 
     private fun enterIcon(canvas: Canvas, rect: RectF, color: Int) {
         val s = iconScale()

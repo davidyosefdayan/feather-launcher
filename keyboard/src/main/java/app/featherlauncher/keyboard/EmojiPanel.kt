@@ -1,28 +1,27 @@
 package app.featherlauncher.keyboard
 
+import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.RectF
 import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
-import android.util.TypedValue
-import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
-import android.widget.AbsListView
-import android.widget.BaseAdapter
+import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
-import android.widget.ListView
-import android.widget.TextView
+import kotlin.math.ceil
 
 /**
- * Emoji in place of the keys, as on Gboard: one list to scroll through, category by category
- * under their names, and a row at the bottom with the way back to letters, a button for each
- * category that jumps to it (marked while it's in view), and Delete. Recently used emoji come
- * first. Searching is in the suggestion bar above.
+ * Emoji in place of the keys, as on the iPhone: one long strip that scrolls sideways, category
+ * after category, each with its name above it, and a row at the bottom with the way back to
+ * letters, a button for each category (Feather's icons) that jumps to it and is marked while it's
+ * in view, and Delete. Recently used emoji come first. Searching is in the suggestion bar above.
  */
 class EmojiPanel(context: Context) : LinearLayout(context) {
     interface Listener {
@@ -33,96 +32,40 @@ class EmojiPanel(context: Context) : LinearLayout(context) {
 
     var listener: Listener? = null
     private val density = resources.displayMetrics.density
-    private val list = ListView(context)
-    private val tabs = LinearLayout(context)
+    private val scroller = object : HorizontalScrollView(context) {
+        override fun onScrollChanged(l: Int, t: Int, oldl: Int, oldt: Int) {
+            super.onScrollChanged(l, t, oldl, oldt)
+            grid.invalidate()
+            tabs.mark(grid.categoryAt(l + width / 3))
+        }
+    }
+    private val grid = Grid()
+    private val tabs = Tabs()
     private var colors = KeyboardColors.default(false)
     private var rowHeight = (44 * density).toInt()
     private val handler = Handler(Looper.getMainLooper())
 
-    /** A row of the list: a category's name, or a row of its emoji. */
-    private class Row(val category: Int, val title: String?, val emoji: List<String>)
-
     private var categories: List<Emojis.Category> = Emojis.categories
-    private var rows: List<Row> = emptyList()
-    /** The row each category starts at. */
-    private var starts = IntArray(0)
-    private var columns = 8
-    private var current = -1
 
     /** Whether this phone can draw an emoji, so ones too new for it aren't shown as boxes. */
     private val canDraw = Paint()
     private val drawable = HashMap<String, Boolean>()
     private fun drawable(e: String) = drawable.getOrPut(e) { canDraw.hasGlyph(e) }
 
-    private val adapter = object : BaseAdapter() {
-        override fun getCount() = rows.size
-        override fun getItem(position: Int) = rows[position]
-        override fun getItemId(position: Int) = position.toLong()
-        override fun getViewTypeCount() = 2
-        override fun getItemViewType(position: Int) = if (rows[position].title != null) 0 else 1
-        override fun isEnabled(position: Int) = false
-
-        override fun getView(position: Int, convertView: View?, parent: ViewGroup?): View {
-            val row = rows[position]
-            row.title?.let { title ->
-                val v = (convertView as? TextView) ?: TextView(context).apply {
-                    setPadding((12 * density).toInt(), (6 * density).toInt(), 0, (2 * density).toInt())
-                    setTypeface(typeface, Typeface.BOLD)
-                }
-                v.text = title
-                v.setTextColor(colors.textSecondary)
-                v.setTextSize(TypedValue.COMPLEX_UNIT_PX, rowHeight * 0.30f)
-                return v
-            }
-            val v = (convertView as? LinearLayout) ?: LinearLayout(context).apply {
-                orientation = HORIZONTAL
-                repeat(columns) {
-                    addView(TextView(context).apply {
-                        gravity = Gravity.CENTER
-                        setOnClickListener { view -> (view.tag as? String)?.let(::pick) }
-                    }, LayoutParams(0, (rowHeight * 0.95f).toInt(), 1f))
-                }
-            }
-            for (i in 0 until v.childCount) {
-                val cell = v.getChildAt(i) as TextView
-                val emoji = row.emoji.getOrNull(i)
-                cell.text = emoji.orEmpty()
-                cell.tag = emoji
-                cell.isClickable = emoji != null
-                cell.setTextSize(TypedValue.COMPLEX_UNIT_PX, rowHeight * 0.55f)
-            }
-            return v
-        }
-    }
-
     init {
         orientation = VERTICAL
-        list.divider = null
-        list.isVerticalScrollBarEnabled = false
-        list.selector = GradientDrawable()
-        list.adapter = adapter
-        list.setOnScrollListener(object : AbsListView.OnScrollListener {
-            override fun onScrollStateChanged(view: AbsListView?, scrollState: Int) {}
-            override fun onScroll(view: AbsListView?, first: Int, visible: Int, total: Int) {
-                rows.getOrNull(first)?.let { mark(it.category) }
-            }
-        })
-        addView(list)
-        tabs.orientation = HORIZONTAL
-        tabs.gravity = Gravity.CENTER_VERTICAL
+        scroller.isHorizontalScrollBarEnabled = false
+        scroller.overScrollMode = OVER_SCROLL_NEVER
+        scroller.addView(grid, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        addView(scroller)
         addView(tabs)
-    }
-
-    private fun pick(emoji: String) {
-        performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-        RecentEmoji.remember(context, emoji)
-        listener?.onEmoji(emoji)
     }
 
     /** The categories with Recent first when there's anything in it. */
     private fun categories(): List<Emojis.Category> {
         val r = RecentEmoji.list(context)
-        return if (r.isEmpty()) Emojis.categories else listOf(Emojis.Category("Recent", "🕘", r)) + Emojis.categories
+        val all = if (r.isEmpty()) Emojis.categories else listOf(Emojis.Category("Recent", R.drawable.kb_recent, r)) + Emojis.categories
+        return all.map { Emojis.Category(it.name, it.icon, it.emoji.filter(::drawable)) }
     }
 
     /** Shows the emoji in [height], the height of the keys they take the place of, so nothing moves. */
@@ -130,68 +73,152 @@ class EmojiPanel(context: Context) : LinearLayout(context) {
         this.colors = colors
         this.rowHeight = rowHeight
         setBackgroundColor(colors.background)
-        list.layoutParams = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, height - rowHeight)
-        tabs.layoutParams = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, rowHeight)
-        // As many emoji in a row as fit at about the size of a key.
-        val width = resources.displayMetrics.widthPixels
-        val newColumns = (width / (rowHeight * 0.95f)).toInt().coerceIn(6, 12)
-        if (newColumns != columns) {
-            columns = newColumns
-            list.adapter = adapter
-        }
         categories = categories()
-        val built = ArrayList<Row>()
-        starts = IntArray(categories.size)
-        categories.forEachIndexed { c, category ->
-            starts[c] = built.size
-            built += Row(c, category.name, emptyList())
-            category.emoji.filter(::drawable).chunked(columns).forEach { built += Row(c, null, it) }
-        }
-        rows = built
-        adapter.notifyDataSetChanged()
-        current = -1
-        buildTabs()
-        list.setSelection(0)
-        mark(0)
+        scroller.layoutParams = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, height - rowHeight)
+        tabs.layoutParams = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, rowHeight)
+        grid.build(height - rowHeight)
+        tabs.invalidate()
+        scroller.scrollTo(0, 0)
+        tabs.mark(0)
     }
 
-    /** Marks [category]'s button, as it's the one in view. */
-    private fun mark(category: Int) {
-        if (category == current) return
-        current = category
-        for (i in 0 until tabs.childCount) {
-            val tab = tabs.getChildAt(i)
-            (tab.tag as? Int)?.let { tab.background = if (it == category) rounded(colors.selected) else null }
-        }
-    }
+    /** The emoji, in columns of three, category after category, drawn as far as they're seen. */
+    private inner class Grid : View(context) {
+        private val title = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.DEFAULT_BOLD }
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
+        private var cell = 0f
+        private var titleHeight = 0f
+        /** Where each category starts, left to right. */
+        private var starts = FloatArray(0)
+        private var total = 0
+        private val rows = 3
 
-    private fun buildTabs() {
-        tabs.removeAllViews()
-        tabs.addView(text("ABC", 0.30f, bold = true).apply {
-            background = rounded(colors.specialKey)
-            setOnClickListener { listener?.onLetters() }
-        }, LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.5f).apply { setMargins(m, m, m, m) })
-        categories.forEachIndexed { i, c ->
-            tabs.addView(text(c.icon, 0.42f).apply {
-                tag = i
-                contentDescription = c.name
-                setOnClickListener {
-                    list.setSelection(starts[i])
-                    mark(i)
+        fun build(height: Int) {
+            titleHeight = rowHeight * 0.5f
+            cell = (height - titleHeight) / rows
+            starts = FloatArray(categories.size)
+            var x = cell * 0.25f
+            categories.forEachIndexed { i, c ->
+                starts[i] = x
+                val columns = ceil(c.emoji.size / rows.toDouble()).toInt().coerceAtLeast(1)
+                x += maxOf(columns * cell, title.measureText(c.name) + cell) + cell * 0.4f
+            }
+            total = x.toInt()
+            requestLayout()
+            invalidate()
+        }
+
+        fun start(category: Int) = starts.getOrElse(category) { 0f }
+
+        /** The category at [x] along the strip. */
+        fun categoryAt(x: Int): Int = starts.indexOfLast { it <= x }.coerceAtLeast(0)
+
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            setMeasuredDimension(total, MeasureSpec.getSize(heightMeasureSpec))
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            // Only what's in view: the strip is many screens wide.
+            val from = scroller.scrollX - cell
+            val to = scroller.scrollX + scroller.width + cell
+            title.textSize = rowHeight * 0.28f
+            title.color = colors.textSecondary
+            paint.textSize = cell * 0.62f
+            categories.forEachIndexed { i, c ->
+                val x0 = starts[i]
+                if (x0 > to) return@forEachIndexed
+                canvas.drawText(c.name, x0 + cell * 0.1f, titleHeight * 0.72f, title)
+                c.emoji.forEachIndexed { n, e ->
+                    val x = x0 + (n / rows) * cell
+                    if (x + cell < from || x > to) return@forEachIndexed
+                    val y = titleHeight + (n % rows) * cell
+                    canvas.drawText(e, x + cell / 2, y + cell / 2 - (paint.descent() + paint.ascent()) / 2, paint)
                 }
-            }, LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply { setMargins(m, m, m, m) })
+            }
         }
-        tabs.addView(text("⌫", 0.40f).apply {
-            background = rounded(colors.specialKey)
-            contentDescription = "Delete"
-            setOnTouchListener(deleteRepeat)
-        }, LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.5f).apply { setMargins(m, m, m, m) })
+
+        private var downX = 0f
+        private var downY = 0f
+
+        @SuppressLint("ClickableViewAccessibility")
+        override fun onTouchEvent(event: MotionEvent): Boolean {
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> { downX = event.x; downY = event.y }
+                MotionEvent.ACTION_UP -> if (kotlin.math.abs(event.x - downX) < cell / 3 && kotlin.math.abs(event.y - downY) < cell / 3) {
+                    emojiAt(event.x, event.y)?.let(::pick)
+                }
+            }
+            return true
+        }
+
+        private fun emojiAt(x: Float, y: Float): String? {
+            if (y < titleHeight) return null
+            val i = categoryAt(x.toInt())
+            val c = categories.getOrNull(i) ?: return null
+            val column = ((x - starts[i]) / cell).toInt()
+            val row = ((y - titleHeight) / cell).toInt().coerceIn(0, rows - 1)
+            return c.emoji.getOrNull(column * rows + row)
+        }
     }
 
-    private val m get() = (2 * density).toInt()
+    /** The bottom row: ABC, the categories' icons, Delete. */
+    private inner class Tabs : View(context) {
+        private val label = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; typeface = Typeface.DEFAULT_BOLD }
+        private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+        private var marked = 0
+        private val cells = ArrayList<RectF>()
 
-    /** Delete repeats while held, as on the keys. */
-    private val deleteRepeat = object : OnTouchListener {
+        fun mark(category: Int) {
+            if (category == marked) return
+            marked = category
+            invalidate()
+        }
+
+        /** Widths: ABC and Delete 1.5, each category 1. */
+        private fun layout() {
+            cells.clear()
+            val units = 3f + categories.size
+            val unit = width / units
+            var x = 0f
+            cells += RectF(x, 0f, x + unit * 1.5f, height.toFloat()).also { x = it.right }
+            repeat(categories.size) { cells += RectF(x, 0f, x + unit, height.toFloat()).also { x = it.right } }
+            cells += RectF(x, 0f, x + unit * 1.5f, height.toFloat())
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            canvas.drawColor(colors.background)
+            layout()
+            val inset = 2 * density
+            val radius = 6 * density
+            val icon = rowHeight * 0.46f
+            cells.forEachIndexed { i, r ->
+                val inner = RectF(r.left + inset, r.top + inset * 2, r.right - inset, r.bottom - inset * 2)
+                when (i) {
+                    0 -> {
+                        fill.color = colors.specialKey
+                        canvas.drawRoundRect(inner, radius, radius, fill)
+                        label.color = colors.text
+                        label.textSize = rowHeight * 0.30f
+                        canvas.drawText("ABC", inner.centerX(), inner.centerY() - (label.descent() + label.ascent()) / 2, label)
+                    }
+                    cells.lastIndex -> {
+                        fill.color = colors.specialKey
+                        canvas.drawRoundRect(inner, radius, radius, fill)
+                        Icons.draw(context, canvas, R.drawable.kb_delete, inner.centerX(), inner.centerY(), icon, colors.text)
+                    }
+                    else -> {
+                        val category = i - 1
+                        if (category == marked) {
+                            fill.color = colors.selected
+                            canvas.drawRoundRect(inner, radius, radius, fill)
+                        }
+                        Icons.draw(context, canvas, categories[category].icon, inner.centerX(), inner.centerY(), icon,
+                            if (category == marked) colors.text else colors.textSecondary)
+                    }
+                }
+            }
+        }
+
         private val repeat = object : Runnable {
             override fun run() {
                 listener?.onDelete()
@@ -199,30 +226,37 @@ class EmojiPanel(context: Context) : LinearLayout(context) {
             }
         }
 
-        override fun onTouch(v: View, event: MotionEvent): Boolean {
+        @SuppressLint("ClickableViewAccessibility")
+        override fun onTouchEvent(event: MotionEvent): Boolean {
+            val i = cells.indexOfFirst { it.contains(event.x, event.y.coerceIn(0f, height - 1f)) }
             when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                MotionEvent.ACTION_DOWN -> if (i == cells.lastIndex) {
+                    // Delete repeats while held, as on the keys.
+                    performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                     listener?.onDelete()
                     handler.postDelayed(repeat, 400)
                 }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> handler.removeCallbacks(repeat)
+                MotionEvent.ACTION_UP -> {
+                    handler.removeCallbacks(repeat)
+                    when (i) {
+                        0 -> listener?.onLetters()
+                        cells.lastIndex, -1 -> Unit
+                        else -> {
+                            scroller.smoothScrollTo(grid.start(i - 1).toInt(), 0)
+                            mark(i - 1)
+                        }
+                    }
+                }
+                MotionEvent.ACTION_CANCEL -> handler.removeCallbacks(repeat)
             }
             return true
         }
     }
 
-    private fun rounded(color: Int) = GradientDrawable().apply {
-        setColor(color)
-        cornerRadius = 6 * density
-    }
-
-    private fun text(value: String, size: Float, bold: Boolean = false) = TextView(context).apply {
-        text = value
-        gravity = Gravity.CENTER
-        setTextColor(colors.text)
-        setTextSize(TypedValue.COMPLEX_UNIT_PX, rowHeight * size)
-        if (bold) setTypeface(typeface, Typeface.BOLD)
+    private fun pick(emoji: String) {
+        performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+        RecentEmoji.remember(context, emoji)
+        listener?.onEmoji(emoji)
     }
 
     override fun onDetachedFromWindow() {

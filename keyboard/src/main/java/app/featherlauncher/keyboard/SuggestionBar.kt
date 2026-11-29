@@ -300,18 +300,11 @@ class SuggestionBar(context: Context) : View(context) {
         return "…" + text.substring(start)
     }
 
-    private fun magnifier(canvas: Canvas, cx: Float, cy: Float, color: Int) {
-        iconPaint.color = color
-        canvas.drawCircle(cx - s * 0.2f, cy - s * 0.2f, s * 0.55f, iconPaint)
-        canvas.drawLine(cx + s * 0.2f, cy + s * 0.2f, cx + s * 0.7f, cy + s * 0.7f, iconPaint)
-    }
+    private fun magnifier(canvas: Canvas, cx: Float, cy: Float, color: Int) =
+        Icons.draw(context, canvas, R.drawable.kb_search, cx, cy, s * 2.8f, color)
 
-    private fun arrowBack(canvas: Canvas, cx: Float, cy: Float, color: Int) {
-        iconPaint.color = color
-        canvas.drawLine(cx - s * 0.8f, cy, cx + s * 0.8f, cy, iconPaint)
-        canvas.drawLine(cx - s * 0.8f, cy, cx - s * 0.2f, cy - s * 0.6f, iconPaint)
-        canvas.drawLine(cx - s * 0.8f, cy, cx - s * 0.2f, cy + s * 0.6f, iconPaint)
-    }
+    private fun arrowBack(canvas: Canvas, cx: Float, cy: Float, color: Int) =
+        Icons.draw(context, canvas, R.drawable.kb_back, cx, cy, s * 2.8f, color)
 
     /** What was just copied, in a rounded chip with a clipboard, to paste. */
     private fun drawClip(canvas: Canvas, left: Float, right: Float, clip: String) {
@@ -332,43 +325,17 @@ class SuggestionBar(context: Context) : View(context) {
 
     private val s get() = barHeight * 0.22f
 
-    private fun clipboard(canvas: Canvas, cx: Float, cy: Float, color: Int) {
-        iconPaint.color = color
-        val w = s * 0.7f
-        val h = s * 0.9f
-        canvas.drawRoundRect(cx - w, cy - h, cx + w, cy + h, s * 0.15f, s * 0.15f, iconPaint)
-        canvas.drawLine(cx - w * 0.45f, cy - h * 0.15f, cx + w * 0.45f, cy - h * 0.15f, iconPaint)
-        canvas.drawLine(cx - w * 0.45f, cy + h * 0.35f, cx + w * 0.2f, cy + h * 0.35f, iconPaint)
-        canvas.drawLine(cx - w * 0.35f, cy - h, cx + w * 0.35f, cy - h, iconPaint)
-    }
+    private fun clipboard(canvas: Canvas, cx: Float, cy: Float, color: Int) =
+        Icons.draw(context, canvas, R.drawable.kb_clipboard, cx, cy, s * 2.8f, color)
 
-    private fun smiley(canvas: Canvas, cx: Float, cy: Float, color: Int) {
-        iconPaint.color = color
-        canvas.drawCircle(cx, cy, s, iconPaint)
-        fill.color = color
-        canvas.drawCircle(cx - s * 0.35f, cy - s * 0.25f, s * 0.11f, fill)
-        canvas.drawCircle(cx + s * 0.35f, cy - s * 0.25f, s * 0.11f, fill)
-        canvas.drawArc(cx - s * 0.5f, cy - s * 0.3f, cx + s * 0.5f, cy + s * 0.55f, 20f, 140f, false, iconPaint)
-    }
+    private fun smiley(canvas: Canvas, cx: Float, cy: Float, color: Int) =
+        Icons.draw(context, canvas, R.drawable.kb_emoji, cx, cy, s * 2.8f, color)
 
-    private fun mic(canvas: Canvas, cx: Float, cy: Float, color: Int) {
-        iconPaint.color = color
-        canvas.drawRoundRect(cx - s * 0.4f, cy - s * 1.05f, cx + s * 0.4f, cy + s * 0.3f, s * 0.4f, s * 0.4f, iconPaint)
-        canvas.drawArc(cx - s * 0.75f, cy - s * 0.6f, cx + s * 0.75f, cy + s * 0.65f, 0f, 180f, false, iconPaint)
-        canvas.drawLine(cx, cy + s * 0.65f, cx, cy + s * 1.05f, iconPaint)
-    }
+    private fun mic(canvas: Canvas, cx: Float, cy: Float, color: Int) =
+        Icons.draw(context, canvas, R.drawable.kb_mic, cx, cy, s * 2.8f, color)
 
-    private fun gear(canvas: Canvas, cx: Float, cy: Float, color: Int) {
-        iconPaint.color = color
-        canvas.drawCircle(cx, cy, s * 0.38f, iconPaint)
-        canvas.drawCircle(cx, cy, s * 0.8f, iconPaint)
-        for (i in 0 until 8) {
-            val a = Math.toRadians(i * 45.0)
-            val c = Math.cos(a).toFloat()
-            val n = Math.sin(a).toFloat()
-            canvas.drawLine(cx + c * s * 0.8f, cy + n * s * 0.8f, cx + c * s * 1.1f, cy + n * s * 1.1f, iconPaint)
-        }
-    }
+    private fun gear(canvas: Canvas, cx: Float, cy: Float, color: Int) =
+        Icons.draw(context, canvas, R.drawable.kb_settings, cx, cy, s * 2.8f, color)
 
     private fun ellipsize(text: String, room: Float): String {
         if (textPaint.measureText(text) <= room) return text
