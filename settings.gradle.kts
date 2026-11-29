@@ -13,4 +13,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "launcher"
-include(":app")
+include(":app", ":typing", ":keyboard")

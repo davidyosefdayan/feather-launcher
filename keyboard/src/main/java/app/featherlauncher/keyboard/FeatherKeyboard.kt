@@ -1,0 +1,711 @@
+package app.featherlauncher.keyboard
+
+import android.content.res.Configuration
+import android.inputmethodservice.InputMethodService
+import android.os.Handler
+import android.os.Looper
+import android.text.InputType
+import android.view.InputDevice
+import android.view.KeyEvent
+import android.view.View
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethod
+import android.view.inputmethod.InputMethodManager
+import android.widget.LinearLayout
+import app.featherlauncher.typing.Composer
+import app.featherlauncher.typing.Language
+import app.featherlauncher.typing.Letters
+import app.featherlauncher.typing.Slot
+import kotlin.math.roundToInt
+
+/**
+ * Feather's keyboard: T9 and abc on the number keys, and a touch keyboard on the screen, typing
+ * into the same word with the same suggestions. Pressing keys shows only the suggestion bar;
+ * touching a text box shows the keys on the screen too.
+ */
+class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, SuggestionBar.Listener {
+    /** What the number keys type. */
+    private enum class Mode { T9, ABC, NUMBERS }
+
+    private lateinit var settings: KeyboardSettings
+    private lateinit var language: Language
+    private lateinit var composer: Composer
+    private val main = Handler(Looper.getMainLooper())
+
+    private var root: LinearLayout? = null
+    private var bar: SuggestionBar? = null
+    private var touch: TouchKeyboardView? = null
+
+    private var mode = Mode.T9
+    /** The text box only takes numbers (a phone number, a code). */
+    private var numbersOnly = false
+    /** No suggestions or composing: passwords, email addresses, web addresses. */
+    private var plain = false
+    private var learning = true
+    private var autoCaps = false
+    private var shift = TouchKeyboardView.Shift.OFF
+    /** Whether the keys are on the screen, or only the suggestion bar (typing with the number keys). */
+    private var touchShown = false
+    private var page = Layouts.Page.LETTERS
+    /** Set while asking Android to show the keyboard for a key press, so the touch keys stay hidden. */
+    private var showingForKeys = false
+
+    /** Words to choose from after a word and a space, from what usually follows it. */
+    private var nextWords: List<String> = emptyList()
+    private var lastWord: String? = null
+    /** A space was put in after a word chosen from the bar; punctuation typed next goes before it. */
+    private var autoSpace = false
+    /** The last word was corrected on Space: the correction and what was typed, so Delete can undo it. */
+    private var lastCorrection: Pair<String, String>? = null
+
+    /** Keys pressed whose release this keyboard handles, and those already held long enough. */
+    private val tracked = HashSet<Int>()
+    private val held = HashSet<Int>()
+
+    /** abc and the 1 key: the key being pressed again to go through its characters. */
+    private var tapKey = -1
+    private var tapIndex = 0
+    private var tapChars = ""
+    /** Whether the character being chosen is only in the text box's composing text, not the word. */
+    private var tapComposing = false
+    private val tapDone = Runnable { finishTap() }
+
+    override fun onCreate() {
+        super.onCreate()
+        settings = KeyboardSettings(this)
+        language = settings.language
+        composer = Composer(TypingData.predictor(this, language))
+        TypingData.loadNames(this)
+        hasKeypad = findKeypad()
+    }
+
+    // region Showing
+
+    /**
+     * Whether the phone has number keys. Many keypad phones tell Android they have no keyboard
+     * (the M5 does), so the keys themselves are looked for.
+     */
+    private var hasKeypad = false
+
+    private fun findKeypad(): Boolean = InputDevice.getDeviceIds().any { id ->
+        val device = InputDevice.getDevice(id) ?: return@any false
+        !device.isVirtual && device.supportsSource(InputDevice.SOURCE_KEYBOARD) &&
+            device.hasKeys(KeyEvent.KEYCODE_2, KeyEvent.KEYCODE_5, KeyEvent.KEYCODE_9).all { it }
+    }
+
+    override fun onCreateInputView(): View {
+        val bar = SuggestionBar(this).also { it.listener = this; bar = it }
+        val touch = TouchKeyboardView(this).also { it.listener = this; touch = it }
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(bar)
+            addView(touch)
+            root = this
+        }
+    }
+
+    override fun onEvaluateFullscreenMode() = false
+
+    override fun onEvaluateInputViewShown(): Boolean {
+        super.onEvaluateInputViewShown()
+        return true
+    }
+
+    /**
+     * Touching a text box asks for the keyboard outright; an app showing it on its own only
+     * suggests it, which phones with keys ignore, as Android does.
+     */
+    override fun onShowInputRequested(flags: Int, configChange: Boolean): Boolean {
+        if (showingForKeys) {
+            showingForKeys = false
+            return true
+        }
+        val asked = flags and InputMethod.SHOW_EXPLICIT != 0
+        if (!hasKeypad || asked) {
+            touchShown = true
+            refresh()
+            return true
+        }
+        return false
+    }
+
+    /** Shows the keyboard for typing with the number keys: just the suggestion bar. */
+    private fun showForKeys() {
+        if (touchShown) {
+            touchShown = false
+            refresh()
+        }
+        if (!isInputViewShown) {
+            showingForKeys = true
+            requestShowSelf(0)
+        }
+    }
+
+    private fun refresh() {
+        val bar = bar ?: return
+        val touch = touch ?: return
+        val colors = host?.colors(this) ?: KeyboardColors.default(resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES)
+        root?.setBackgroundColor(colors.background)
+        bar.colors = colors
+        touch.colors = colors
+        // Sized to the screen, so a small flip phone keeps most of the screen for the app.
+        val density = resources.displayMetrics.density
+        val screen = resources.displayMetrics.heightPixels
+        bar.barHeight = (screen * 0.06f).roundToInt().coerceIn((30 * density).roundToInt(), (40 * density).roundToInt())
+        touch.rowHeight = ((screen * 0.40f - bar.barHeight) / 4).roundToInt().coerceIn((34 * density).roundToInt(), (50 * density).roundToInt())
+        touch.visibility = if (touchShown || !hasKeypad) View.VISIBLE else View.GONE
+        touch.show(language, if (numbersOnly && page == Layouts.Page.LETTERS) Layouts.Page.SYMBOLS else page, settings.languages.size > 1)
+        touch.shift = shift
+        touch.enterAction = enterAction()
+        showBar()
+    }
+
+    private fun showBar() {
+        val bar = bar ?: return
+        val status = if (touchShown || !hasKeypad) null else status()
+        if (!composer.isEmpty) bar.show(composer.choices, composer.picked, status)
+        else bar.show(nextWords, -1, status)
+    }
+
+    /**
+     * What the number keys type, as the bar's label shows it: "T9 Abc", "abc", "123", with the
+     * language first when there's more than one ("EN T9 abc", "עב T9").
+     */
+    private fun status(): String {
+        val typing = when (mode) {
+            Mode.NUMBERS -> return "123"
+            Mode.T9 -> ("T9" + caseLabel())
+            Mode.ABC -> if (language.cased) caseLabel().trim() else language.alphabetLabel
+        }
+        return if (settings.languages.size > 1) "${language.label} $typing" else typing
+    }
+
+    private fun caseLabel(): String = if (!language.cased) "" else when (shift) {
+        TouchKeyboardView.Shift.LOCK -> " ABC"
+        TouchKeyboardView.Shift.ONCE -> " Abc"
+        TouchKeyboardView.Shift.OFF -> " abc"
+    }
+
+    // endregion
+
+    // region Text box
+
+    override fun onStartInput(info: EditorInfo, restarting: Boolean) {
+        super.onStartInput(info, restarting)
+        typing = true
+        cancelTap()
+        composer.clear()
+        nextWords = emptyList()
+        lastCorrection = null
+        autoSpace = false
+        val cls = info.inputType and InputType.TYPE_MASK_CLASS
+        val variation = info.inputType and InputType.TYPE_MASK_VARIATION
+        numbersOnly = cls == InputType.TYPE_CLASS_NUMBER || cls == InputType.TYPE_CLASS_PHONE || cls == InputType.TYPE_CLASS_DATETIME
+        val password = cls == InputType.TYPE_CLASS_TEXT && variation in PASSWORDS ||
+            cls == InputType.TYPE_CLASS_NUMBER && variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD
+        val address = cls == InputType.TYPE_CLASS_TEXT && variation in ADDRESSES
+        plain = password || address || cls == InputType.TYPE_NULL
+        learning = !password && info.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING == 0
+        autoCaps = cls == InputType.TYPE_CLASS_TEXT && !plain
+        mode = when {
+            numbersOnly -> Mode.NUMBERS
+            plain -> Mode.ABC
+            mode == Mode.NUMBERS || !restarting -> if (settings.predictive) Mode.T9 else Mode.ABC
+            else -> mode
+        }
+        page = Layouts.Page.LETTERS
+        shift = TouchKeyboardView.Shift.OFF
+        updateShift()
+    }
+
+    override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
+        super.onStartInputView(info, restarting)
+        if (!hasKeypad) touchShown = true
+        refresh()
+    }
+
+    override fun onFinishInputView(finishingInput: Boolean) {
+        finishTap()
+        finishWord()
+        super.onFinishInputView(finishingInput)
+    }
+
+    override fun onFinishInput() {
+        finishTap()
+        finishWord()
+        typing = false
+        touchShown = false
+        TypingData.saveNow()
+        super.onFinishInput()
+    }
+
+    /** The cursor moved without the keyboard (a touch in the text): the word being typed is left as it is. */
+    override fun onUpdateSelection(oldSelStart: Int, oldSelEnd: Int, newSelStart: Int, newSelEnd: Int, candidatesStart: Int, candidatesEnd: Int) {
+        super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
+        if (!composer.isEmpty && (newSelStart != candidatesEnd || newSelEnd != candidatesEnd)) {
+            cancelTap()
+            composer.clear()
+            nextWords = emptyList()
+            lastCorrection = null
+            autoSpace = false
+            currentInputConnection?.finishComposingText()
+        }
+        if (composer.isEmpty) updateShift()
+        showBar()
+    }
+
+    /** Shift turns on by itself at the start of a sentence, as on other keyboards. */
+    private fun updateShift() {
+        if (shift == TouchKeyboardView.Shift.LOCK) return
+        val start = autoCaps && language.cased && composer.isEmpty &&
+            (currentInputConnection?.getCursorCapsMode(currentInputEditorInfo?.inputType ?: 0) ?: 0) != 0
+        setShift(if (start) TouchKeyboardView.Shift.ONCE else TouchKeyboardView.Shift.OFF)
+    }
+
+    private fun setShift(value: TouchKeyboardView.Shift) {
+        shift = value
+        touch?.shift = value
+    }
+
+    private fun enterAction(): Int {
+        val options = currentInputEditorInfo?.imeOptions ?: return EditorInfo.IME_ACTION_NONE
+        val action = options and EditorInfo.IME_MASK_ACTION
+        return if (options and EditorInfo.IME_FLAG_NO_ENTER_ACTION != 0 || action == EditorInfo.IME_ACTION_UNSPECIFIED) EditorInfo.IME_ACTION_NONE else action
+    }
+
+    // endregion
+
+    // region Words
+
+    /** Starts a word if none is being typed: the word before it and its capitals. */
+    private fun startWord() {
+        if (!composer.isEmpty) return
+        nextWords = emptyList()
+        lastCorrection = null
+        val before = currentInputConnection?.getTextBeforeCursor(48, 0)?.toString().orEmpty()
+        composer.previous = previousWord(before)
+        composer.caps = when (shift) {
+            TouchKeyboardView.Shift.LOCK -> Composer.Caps.ALL
+            TouchKeyboardView.Shift.ONCE -> Composer.Caps.FIRST
+            TouchKeyboardView.Shift.OFF -> Composer.Caps.NONE
+        }
+    }
+
+    /** The word just before [before], or null at the start of a sentence. */
+    private fun previousWord(before: String): String? {
+        val text = before.trimEnd(' ')
+        if (text.isEmpty() || text.last() in ".?!\n") return null
+        val end = text.length
+        var start = end
+        while (start > 0 && (text[start - 1].isLetter() || Letters.isJoiner(text[start - 1]))) start--
+        return text.substring(start, end).takeIf { it.isNotEmpty() && end == text.length }
+    }
+
+    private fun addToWord(slot: Slot) {
+        startWord()
+        composer.add(slot)
+        // Shift once is for one letter.
+        if (shift == TouchKeyboardView.Shift.ONCE) setShift(TouchKeyboardView.Shift.OFF)
+        showWord()
+    }
+
+    private fun showWord() {
+        val ic = currentInputConnection ?: return
+        if (composer.isEmpty) ic.setComposingText("", 1) else ic.setComposingText(composer.text(), 1)
+        autoSpace = false
+        showBar()
+    }
+
+    /** Puts the word being typed in the text box and learns it. Returns it, or null if there was none. */
+    private fun finishWord(): String? {
+        if (composer.isEmpty) return null
+        val (word, learnAs) = composer.finish()
+        val literal = composer.literal
+        val corrected = !composer.usesKeys && word != literal
+        currentInputConnection?.commitText(word, 1)
+        if (learning) {
+            composer.predictor.learn(learnAs, composer.previous)
+            TypingData.changed()
+        }
+        composer.clear()
+        lastWord = word
+        lastCorrection = if (corrected) word to literal else null
+        showBar()
+        return word
+    }
+
+    /** A space: finishes the word, and offers what usually comes next. */
+    private fun space() {
+        finishTap()
+        val word = finishWord()
+        currentInputConnection?.commitText(" ", 1)
+        autoSpace = false
+        nextWords = if (word != null && learning) composer.predictor.next(word, 6) else emptyList()
+        updateShift()
+        showBar()
+    }
+
+    /** Types [text] after finishing the word; punctuation goes before a space put in by choosing a word. */
+    private fun typeText(text: String) {
+        val ic = currentInputConnection ?: return
+        finishTap()
+        finishWord()
+        if (autoSpace && text.length == 1 && text[0] in ".,?!:;)") {
+            ic.deleteSurroundingText(1, 0)
+        }
+        ic.commitText(text, 1)
+        autoSpace = false
+        lastCorrection = null
+        nextWords = emptyList()
+        updateShift()
+        showBar()
+    }
+
+    private fun delete() {
+        val ic = currentInputConnection ?: return
+        if (tapKey != -1 && tapComposing) {
+            cancelTap()
+            ic.setComposingText("", 1)
+            ic.finishComposingText()
+            return
+        }
+        cancelTap()
+        if (!composer.isEmpty) {
+            composer.removeLast()
+            showWord()
+            if (composer.isEmpty) {
+                ic.finishComposingText()
+                updateShift()
+            }
+            return
+        }
+        // Right after a word was corrected on Space: back to what was typed.
+        lastCorrection?.let { (word, literal) ->
+            lastCorrection = null
+            if (ic.getTextBeforeCursor(word.length + 1, 0)?.toString() == "$word ") {
+                ic.deleteSurroundingText(word.length + 1, 0)
+                ic.commitText(literal, 1)
+                return
+            }
+        }
+        nextWords = emptyList()
+        autoSpace = false
+        val selected = ic.getSelectedText(0)
+        if (selected.isNullOrEmpty()) {
+            // A whole emoji or other two-part character at once.
+            val before = ic.getTextBeforeCursor(2, 0)
+            val n = if (before != null && before.length == 2 && Character.isSurrogatePair(before[0], before[1])) 2 else 1
+            ic.deleteSurroundingText(n, 0)
+        } else {
+            ic.commitText("", 1)
+        }
+        updateShift()
+        showBar()
+    }
+
+    private fun enter() {
+        val ic = currentInputConnection ?: return
+        finishTap()
+        finishWord()
+        nextWords = emptyList()
+        val action = enterAction()
+        if (action != EditorInfo.IME_ACTION_NONE) ic.performEditorAction(action)
+        else sendKeyChar('\n')
+        updateShift()
+        showBar()
+    }
+
+    private fun nextLanguage() {
+        val languages = settings.languages
+        if (languages.size < 2) return
+        finishTap()
+        finishWord()
+        setLanguage(languages[(languages.indexOf(language) + 1) % languages.size])
+    }
+
+    private fun setLanguage(next: Language) {
+        language = next
+        settings.language = next
+        composer.predictor = TypingData.predictor(this, next)
+        nextWords = emptyList()
+        updateShift()
+        refresh()
+    }
+
+    // endregion
+
+    // region Number keys
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        val ic = currentInputConnection
+        if (ic == null || !typing) return super.onKeyDown(keyCode, event)
+        if (isTypingKey(keyCode)) {
+            if (!hasKeypad && event.device?.isVirtual == false) hasKeypad = true
+            if (event.repeatCount == 0) {
+                event.startTracking()
+                tracked += keyCode
+                held -= keyCode
+            }
+            return true
+        }
+        when (keyCode) {
+            KeyEvent.KEYCODE_DEL -> {
+                if (composer.isEmpty && tapKey == -1 && lastCorrection == null && ic.getTextBeforeCursor(1, 0).isNullOrEmpty() && ic.getSelectedText(0).isNullOrEmpty()) {
+                    // Nothing to delete: the key does what it does in the app (often going back).
+                    return super.onKeyDown(keyCode, event)
+                }
+                showForKeys()
+                delete()
+                return true
+            }
+            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> if (!composer.isEmpty && composer.choices.size > 1) {
+                val forward = (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) != language.rightToLeft
+                composer.step(if (forward) 1 else -1)
+                showWord()
+                return true
+            }
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> if (!composer.isEmpty || tapKey != -1) {
+                finishTap()
+                finishWord()
+                updateShift()
+                return true
+            }
+            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> {
+                finishTap()
+                finishWord()
+            }
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
+    override fun onKeyLongPress(keyCode: Int, event: KeyEvent): Boolean {
+        if (keyCode !in tracked) return super.onKeyLongPress(keyCode, event)
+        held += keyCode
+        // The app's shortcut for holding the key comes first; without one, the keyboard's own.
+        if (host?.onKeyHeld(this, keyCode, currentInputEditorInfo?.packageName) == true) return true
+        when (keyCode) {
+            KeyEvent.KEYCODE_POUND -> if (numbersOnly) typeText("#") else nextLanguage()
+            // Holding * shows or hides the keys on the screen.
+            KeyEvent.KEYCODE_STAR -> if (numbersOnly) typeText("*") else {
+                touchShown = !touchShown
+                if (!isInputViewShown) { showingForKeys = true; requestShowSelf(0) }
+                refresh()
+            }
+            else -> {
+                showForKeys()
+                typeText(('0' + (keyCode - KeyEvent.KEYCODE_0)).toString())
+            }
+        }
+        return true
+    }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+        if (!tracked.remove(keyCode)) return super.onKeyUp(keyCode, event)
+        if (held.remove(keyCode)) return true
+        if (event.isCanceled) return true
+        press(keyCode)
+        return true
+    }
+
+    private fun isTypingKey(keyCode: Int) =
+        keyCode in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9 || keyCode == KeyEvent.KEYCODE_STAR || keyCode == KeyEvent.KEYCODE_POUND
+
+    /** A number, * or # pressed and let go (not held). */
+    private fun press(keyCode: Int) {
+        showForKeys()
+        if (keyCode != KeyEvent.KEYCODE_STAR) lastCorrection = null
+        val digit = keyCode - KeyEvent.KEYCODE_0
+        if (mode == Mode.NUMBERS) {
+            when (keyCode) {
+                KeyEvent.KEYCODE_POUND -> if (numbersOnly) typeText("#") else nextMode()
+                KeyEvent.KEYCODE_STAR -> typeText("*")
+                else -> typeText(digit.toString())
+            }
+            return
+        }
+        when (keyCode) {
+            KeyEvent.KEYCODE_POUND -> nextMode()
+            KeyEvent.KEYCODE_STAR -> when {
+                // While typing a word in T9, * goes to the next word, as on Nokia phones.
+                !composer.isEmpty && composer.usesKeys -> { composer.step(1); showWord() }
+                language.cased -> {
+                    finishTap()
+                    setShift(when (shift) {
+                        TouchKeyboardView.Shift.OFF -> TouchKeyboardView.Shift.ONCE
+                        TouchKeyboardView.Shift.ONCE -> TouchKeyboardView.Shift.LOCK
+                        TouchKeyboardView.Shift.LOCK -> TouchKeyboardView.Shift.OFF
+                    })
+                    showBar()
+                }
+            }
+            KeyEvent.KEYCODE_0 -> space()
+            KeyEvent.KEYCODE_1 -> tap(1, PUNCTUATION, composing = true)
+            else -> when {
+                mode == Mode.T9 && !plain -> {
+                    finishTap()
+                    addToWord(Slot.key(language, digit))
+                }
+                else -> tap(digit, String(language.letters(digit)) + digit, composing = plain)
+            }
+        }
+    }
+
+    private fun nextMode() {
+        finishTap()
+        finishWord()
+        mode = when (mode) {
+            Mode.T9 -> Mode.ABC
+            Mode.ABC -> Mode.NUMBERS
+            Mode.NUMBERS -> if (plain) Mode.ABC else Mode.T9
+        }
+        if (mode != Mode.NUMBERS && !plain) settings.predictive = mode == Mode.T9
+        showBar()
+    }
+
+    /**
+     * A key pressed again to go through [chars], as in abc. With [composing], the character
+     * goes in the text box on its own (punctuation, passwords); otherwise it's a letter of the word.
+     */
+    private fun tap(digit: Int, chars: String, composing: Boolean) {
+        val again = tapKey == digit
+        main.removeCallbacks(tapDone)
+        if (again) {
+            tapIndex = (tapIndex + 1) % tapChars.length
+            if (!tapComposing) composer.removeLast()
+        } else {
+            finishTap()
+            if (composing) finishWord()
+            tapKey = digit
+            tapIndex = 0
+            tapChars = chars
+            tapComposing = composing
+        }
+        var c = tapChars[tapIndex]
+        if (language.cased && shift != TouchKeyboardView.Shift.OFF) c = c.uppercaseChar()
+        if (tapComposing) {
+            currentInputConnection?.setComposingText(c.toString(), 1)
+        } else {
+            startWord()
+            composer.add(Slot.letter(c))
+            showWord()
+        }
+        main.postDelayed(tapDone, TAP_TIMEOUT)
+    }
+
+    /** The character being chosen with repeated presses is settled. */
+    private fun finishTap() {
+        if (tapKey == -1) return
+        main.removeCallbacks(tapDone)
+        tapKey = -1
+        if (tapComposing) {
+            val ic = currentInputConnection
+            ic?.finishComposingText()
+            if (autoSpace) autoSpace = false
+            updateShift()
+        } else if (shift == TouchKeyboardView.Shift.ONCE) {
+            setShift(TouchKeyboardView.Shift.OFF)
+        }
+        showBar()
+    }
+
+    private fun cancelTap() {
+        main.removeCallbacks(tapDone)
+        tapKey = -1
+    }
+
+    // endregion
+
+    // region Touch
+
+    override fun onLetter(c: Char, near: List<Pair<Char, Int>>) {
+        cancelTapIfComposing()
+        if (plain) {
+            currentInputConnection?.commitText(c.toString(), 1)
+            if (shift == TouchKeyboardView.Shift.ONCE) setShift(TouchKeyboardView.Shift.OFF)
+            return
+        }
+        addToWord(Slot.touch(c, near))
+    }
+
+    private fun cancelTapIfComposing() {
+        if (tapKey != -1) finishTap()
+    }
+
+    override fun onText(text: String) {
+        cancelTapIfComposing()
+        typeText(text)
+    }
+
+    override fun onKey(kind: Key.Kind) {
+        cancelTapIfComposing()
+        when (kind) {
+            Key.Kind.SHIFT -> setShift(when (shift) {
+                TouchKeyboardView.Shift.OFF -> TouchKeyboardView.Shift.ONCE
+                TouchKeyboardView.Shift.ONCE -> TouchKeyboardView.Shift.LOCK
+                TouchKeyboardView.Shift.LOCK -> TouchKeyboardView.Shift.OFF
+            })
+            Key.Kind.DELETE -> delete()
+            Key.Kind.SYMBOLS -> { page = Layouts.Page.SYMBOLS; refresh() }
+            Key.Kind.MORE_SYMBOLS -> { page = Layouts.Page.MORE_SYMBOLS; refresh() }
+            Key.Kind.LETTERS -> { page = Layouts.Page.LETTERS; refresh() }
+            Key.Kind.LANGUAGE -> nextLanguage()
+            Key.Kind.SPACE -> space()
+            Key.Kind.ENTER -> enter()
+            else -> Unit
+        }
+    }
+
+    override fun onLanguageHeld() {
+        getSystemService(InputMethodManager::class.java).showInputMethodPicker()
+    }
+
+    override fun onChoice(index: Int) {
+        val ic = currentInputConnection ?: return
+        if (!composer.isEmpty) {
+            composer.pick(index)
+            finishWord()
+            lastCorrection = null
+        } else {
+            val word = nextWords.getOrNull(index) ?: return
+            ic.commitText(word, 1)
+            if (learning) {
+                composer.predictor.learn(word, lastWord)
+                TypingData.changed()
+            }
+            lastWord = word
+        }
+        // A word chosen from the bar gets its space, as on other keyboards.
+        ic.commitText(" ", 1)
+        autoSpace = true
+        nextWords = if (learning) composer.predictor.next(lastWord ?: "", 6) else emptyList()
+        updateShift()
+        showBar()
+    }
+
+    override fun onStatus() {
+        touchShown = true
+        refresh()
+    }
+
+    // endregion
+
+    companion object {
+        /** Set by the app when it starts. */
+        @Volatile var host: KeyboardHost? = null
+
+        /** Whether Feather's keyboard is typing in a text box right now. */
+        @Volatile var typing = false
+            private set
+
+        private const val TAP_TIMEOUT = 900L
+        private const val PUNCTUATION = ".,?!'\"-()@/:;1"
+        private val PASSWORDS = setOf(
+            InputType.TYPE_TEXT_VARIATION_PASSWORD, InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD,
+            InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD,
+        )
+        private val ADDRESSES = setOf(
+            InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS, InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS,
+            InputType.TYPE_TEXT_VARIATION_URI,
+        )
+    }
+}

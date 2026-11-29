@@ -13,6 +13,7 @@ import android.os.Looper
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import app.featherlauncher.keyboard.FeatherKeyboard
 
 /**
  * The launcher's accessibility service. It sees which app comes to the front however it was
@@ -110,8 +111,11 @@ class LauncherService : AccessibilityService() {
         val app by lazy(LazyThreadSafetyMode.NONE) { current.takeIf { !locked } }
         val home = HomeActivity.running?.takeIf { (current == packageName || current == null) && it.atHome() && !locked }
         // While a text box is being typed in, numbers are the keyboard's, held or not: a T9 keyboard
-        // turns presses of a number into its letters, so it needs every one.
-        val typing by lazy(LazyThreadSafetyMode.NONE) { KeyShortcuts.isNumber(code) && isTyping() }
+        // turns presses of a number into its letters, so it needs every one. Feather's own keyboard
+        // gets * and # too, and does the shortcut itself when one is held.
+        val typing by lazy(LazyThreadSafetyMode.NONE) {
+            (KeyShortcuts.isNumber(code) || FeatherKeyboard.typing && KeyShortcuts.typesInTextBoxes(code)) && isTyping()
+        }
 
         // Two keys together. The first one has already done its usual thing; the second sets off the shortcut.
         for (other in others) {

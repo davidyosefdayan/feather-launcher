@@ -1,0 +1,337 @@
+package app.featherlauncher.keyboard
+
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.os.Handler
+import android.os.Looper
+import android.view.HapticFeedbackConstants
+import android.view.MotionEvent
+import android.view.View
+import android.view.inputmethod.EditorInfo
+import app.featherlauncher.typing.Language
+import kotlin.math.hypot
+import kotlin.math.roundToInt
+
+/**
+ * The keyboard on the screen, drawn by hand so it's quick on small phones. It sends what was
+ * touched to its [listener]; a touched letter comes with the letters next to it, so a slightly
+ * missed key can still find the word.
+ */
+class TouchKeyboardView(context: Context) : View(context) {
+    interface Listener {
+        /** A letter was touched; [near] are the letters next to the touch, with how far they are (2 to 4). */
+        fun onLetter(c: Char, near: List<Pair<Char, Int>>)
+        fun onText(text: String)
+        fun onKey(kind: Key.Kind)
+        /** The language key or the space bar was held. */
+        fun onLanguageHeld()
+    }
+
+    enum class Shift { OFF, ONCE, LOCK }
+
+    var listener: Listener? = null
+    var colors = KeyboardColors.default(false)
+        set(value) { field = value; invalidate() }
+    var shift = Shift.OFF
+        set(value) { if (field != value) { field = value; invalidate() } }
+    /** The text box's Enter action (EditorInfo.IME_ACTION_*), which sets the Enter key's look. */
+    var enterAction = EditorInfo.IME_ACTION_NONE
+        set(value) { if (field != value) { field = value; invalidate() } }
+
+    private var language = Language.ENGLISH
+    private var languageKey = false
+    private var page = Layouts.Page.LETTERS
+    private var rows: List<List<Key>> = emptyList()
+    /** Each key and where it is, worked out when the size or layout changes. */
+    private val placed = ArrayList<Pair<Key, RectF>>()
+
+    private val density = resources.displayMetrics.density
+    private val gap = 4 * density
+    private val radius = 6 * density
+    var rowHeight = (44 * density).roundToInt()
+        set(value) { if (field != value) { field = value; requestLayout() } }
+
+    private val keyPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
+    private val iconPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE; strokeWidth = 1.8f * density; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
+    }
+    private val path = Path()
+
+    /** Keys being touched, by pointer id. */
+    private val down = HashMap<Int, Pair<Key, RectF>>()
+    /** Where each pointer first touched, which decides the key and its near letters. */
+    private val downAt = HashMap<Int, Pair<Float, Float>>()
+    private val handler = Handler(Looper.getMainLooper())
+    private var repeating: Runnable? = null
+    private var held: Runnable? = null
+    /** The key held long enough to do its held action; its release does nothing more. */
+    private var heldDone = false
+
+    fun show(language: Language, page: Layouts.Page, languageKey: Boolean) {
+        if (this.language == language && this.page == page && this.languageKey == languageKey && rows.isNotEmpty()) return
+        this.language = language
+        this.page = page
+        this.languageKey = languageKey
+        rows = Layouts.rows(page, language, languageKey)
+        placeKeys()
+        requestLayout()
+        invalidate()
+    }
+
+    val currentPage get() = page
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), rowHeight * rows.size + gap.roundToInt())
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) = placeKeys()
+
+    private fun placeKeys() {
+        placed.clear()
+        if (width == 0) return
+        val unit = (width - gap) / 10f
+        rows.forEachIndexed { r, row ->
+            var x = gap / 2 + (10f - row.sumOf { it.width.toDouble() }.toFloat()) * unit / 2
+            val top = gap / 2 + r * rowHeight
+            for (key in row) {
+                val w = key.width * unit
+                if (key.kind != Key.Kind.GAP) placed += key to RectF(x + gap / 2, top + gap / 2, x + w - gap / 2, top + rowHeight - gap / 2)
+                x += w
+            }
+        }
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        canvas.drawColor(colors.background)
+        val pressed = down.values.map { it.first }.toSet()
+        for ((key, rect) in placed) {
+            val special = key.kind !in setOf(Key.Kind.LETTER, Key.Kind.TEXT, Key.Kind.SPACE)
+            val action = key.kind == Key.Kind.ENTER && enterAction != EditorInfo.IME_ACTION_NONE
+            keyPaint.color = when {
+                key in pressed -> colors.pressed
+                action -> colors.accent
+                special -> colors.specialKey
+                else -> colors.key
+            }
+            canvas.drawRoundRect(rect, radius, radius, keyPaint)
+            val ink = if (action) colors.onAccent else colors.text
+            when (key.kind) {
+                Key.Kind.LETTER -> label(canvas, rect, if (shift != Shift.OFF && language.cased) key.label.uppercase() else key.label, ink, 0.46f)
+                Key.Kind.TEXT -> label(canvas, rect, key.label, ink, 0.42f)
+                Key.Kind.SYMBOLS, Key.Kind.MORE_SYMBOLS, Key.Kind.LETTERS -> label(canvas, rect, key.label, ink, 0.32f, bold = true)
+                Key.Kind.SPACE -> label(canvas, rect, language.name, colors.textSecondary, 0.30f)
+                Key.Kind.SHIFT -> shiftIcon(canvas, rect, ink)
+                Key.Kind.DELETE -> deleteIcon(canvas, rect, ink)
+                Key.Kind.LANGUAGE -> globeIcon(canvas, rect, ink)
+                Key.Kind.ENTER -> enterIcon(canvas, rect, ink)
+                Key.Kind.GAP -> Unit
+            }
+        }
+    }
+
+    private fun label(canvas: Canvas, rect: RectF, text: String, color: Int, size: Float, bold: Boolean = false) {
+        textPaint.color = color
+        textPaint.textSize = rowHeight * size
+        textPaint.typeface = if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+        val y = rect.centerY() - (textPaint.descent() + textPaint.ascent()) / 2
+        canvas.drawText(text, rect.centerX(), y, textPaint)
+    }
+
+    private fun iconScale() = rowHeight * 0.18f
+
+    private fun shiftIcon(canvas: Canvas, rect: RectF, color: Int) {
+        val s = iconScale()
+        val cx = rect.centerX()
+        val cy = rect.centerY()
+        path.reset()
+        path.moveTo(cx, cy - s * 1.3f)
+        path.lineTo(cx + s * 1.2f, cy)
+        path.lineTo(cx + s * 0.5f, cy)
+        path.lineTo(cx + s * 0.5f, cy + s * 1.1f)
+        path.lineTo(cx - s * 0.5f, cy + s * 1.1f)
+        path.lineTo(cx - s * 0.5f, cy)
+        path.lineTo(cx - s * 1.2f, cy)
+        path.close()
+        iconPaint.color = if (shift != Shift.OFF) colors.accent else color
+        iconPaint.style = if (shift != Shift.OFF) Paint.Style.FILL_AND_STROKE else Paint.Style.STROKE
+        canvas.drawPath(path, iconPaint)
+        iconPaint.style = Paint.Style.STROKE
+        if (shift == Shift.LOCK) canvas.drawLine(cx - s * 0.6f, cy + s * 1.6f, cx + s * 0.6f, cy + s * 1.6f, iconPaint)
+    }
+
+    private fun deleteIcon(canvas: Canvas, rect: RectF, color: Int) {
+        val s = iconScale()
+        val cx = rect.centerX()
+        val cy = rect.centerY()
+        path.reset()
+        path.moveTo(cx - s * 1.6f, cy)
+        path.lineTo(cx - s * 0.7f, cy - s)
+        path.lineTo(cx + s * 1.5f, cy - s)
+        path.lineTo(cx + s * 1.5f, cy + s)
+        path.lineTo(cx - s * 0.7f, cy + s)
+        path.close()
+        iconPaint.color = color
+        canvas.drawPath(path, iconPaint)
+        canvas.drawLine(cx - s * 0.1f, cy - s * 0.4f, cx + s * 0.7f, cy + s * 0.4f, iconPaint)
+        canvas.drawLine(cx + s * 0.7f, cy - s * 0.4f, cx - s * 0.1f, cy + s * 0.4f, iconPaint)
+    }
+
+    private fun globeIcon(canvas: Canvas, rect: RectF, color: Int) {
+        val s = iconScale() * 1.15f
+        val cx = rect.centerX()
+        val cy = rect.centerY()
+        iconPaint.color = color
+        canvas.drawCircle(cx, cy, s, iconPaint)
+        canvas.drawOval(cx - s * 0.45f, cy - s, cx + s * 0.45f, cy + s, iconPaint)
+        canvas.drawLine(cx - s, cy, cx + s, cy, iconPaint)
+    }
+
+    private fun enterIcon(canvas: Canvas, rect: RectF, color: Int) {
+        val s = iconScale()
+        val cx = rect.centerX()
+        val cy = rect.centerY()
+        iconPaint.color = color
+        path.reset()
+        when (enterAction) {
+            EditorInfo.IME_ACTION_SEARCH -> {
+                canvas.drawCircle(cx - s * 0.3f, cy - s * 0.3f, s * 0.8f, iconPaint)
+                canvas.drawLine(cx + s * 0.3f, cy + s * 0.3f, cx + s * 1.1f, cy + s * 1.1f, iconPaint)
+                return
+            }
+            EditorInfo.IME_ACTION_DONE -> {
+                path.moveTo(cx - s * 1.1f, cy)
+                path.lineTo(cx - s * 0.3f, cy + s * 0.8f)
+                path.lineTo(cx + s * 1.2f, cy - s * 0.8f)
+            }
+            EditorInfo.IME_ACTION_NONE -> {
+                // Return: down, then back to the left with an arrowhead.
+                path.moveTo(cx + s * 1.2f, cy - s)
+                path.lineTo(cx + s * 1.2f, cy + s * 0.4f)
+                path.lineTo(cx - s * 1.2f, cy + s * 0.4f)
+                path.moveTo(cx - s * 0.5f, cy - s * 0.3f)
+                path.lineTo(cx - s * 1.2f, cy + s * 0.4f)
+                path.lineTo(cx - s * 0.5f, cy + s * 1.1f)
+            }
+            else -> {
+                // Go, Send, Next: an arrow forward.
+                path.moveTo(cx - s * 1.2f, cy)
+                path.lineTo(cx + s * 1.2f, cy)
+                path.moveTo(cx + s * 0.4f, cy - s * 0.8f)
+                path.lineTo(cx + s * 1.2f, cy)
+                path.lineTo(cx + s * 0.4f, cy + s * 0.8f)
+            }
+        }
+        canvas.drawPath(path, iconPaint)
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        val i = event.actionIndex
+        val id = event.getPointerId(i)
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
+                // Another finger down finishes the key under the first one, as typing with two thumbs does.
+                if (event.actionMasked == MotionEvent.ACTION_POINTER_DOWN) for (other in down.keys.toList()) release(other)
+                val x = event.getX(i)
+                val y = event.getY(i)
+                val hit = keyAt(x, y) ?: return true
+                down[id] = hit
+                downAt[id] = x to y
+                heldDone = false
+                performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                startHold(hit.first)
+                invalidate()
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
+                release(id)
+                invalidate()
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                down.clear()
+                downAt.clear()
+                stopHold()
+                invalidate()
+            }
+        }
+        return true
+    }
+
+    /** Delete repeats while held; the language key and space bar have something held. */
+    private fun startHold(key: Key) {
+        stopHold()
+        when (key.kind) {
+            Key.Kind.DELETE -> {
+                listener?.onKey(Key.Kind.DELETE)
+                val repeat = object : Runnable {
+                    override fun run() {
+                        listener?.onKey(Key.Kind.DELETE)
+                        handler.postDelayed(this, 60)
+                    }
+                }
+                repeating = repeat
+                handler.postDelayed(repeat, 400)
+            }
+            Key.Kind.LANGUAGE, Key.Kind.SPACE -> {
+                val hold = Runnable {
+                    heldDone = true
+                    listener?.onLanguageHeld()
+                }
+                held = hold
+                handler.postDelayed(hold, 500)
+            }
+            else -> Unit
+        }
+    }
+
+    private fun stopHold() {
+        repeating?.let(handler::removeCallbacks)
+        held?.let(handler::removeCallbacks)
+        repeating = null
+        held = null
+    }
+
+    private fun release(id: Int) {
+        val (key, rect) = down.remove(id) ?: return
+        val (x, y) = downAt.remove(id) ?: (rect.centerX() to rect.centerY())
+        stopHold()
+        if (heldDone) return
+        val l = listener ?: return
+        when (key.kind) {
+            Key.Kind.LETTER -> {
+                val c = if (shift != Shift.OFF && language.cased) key.char.uppercaseChar() else key.char
+                l.onLetter(c, near(key, x, y))
+            }
+            Key.Kind.TEXT -> l.onText(key.label)
+            Key.Kind.DELETE, Key.Kind.GAP -> Unit
+            else -> l.onKey(key.kind)
+        }
+    }
+
+    private fun keyAt(x: Float, y: Float): Pair<Key, RectF>? {
+        // The key whose area (with the gaps around it) has the touch, or else the nearest.
+        return placed.firstOrNull { (_, r) -> x >= r.left - gap / 2 && x <= r.right + gap / 2 && y >= r.top - gap / 2 && y <= r.bottom + gap / 2 }
+            ?: placed.minByOrNull { (_, r) -> hypot(x - r.centerX(), y - r.centerY()) }
+    }
+
+    /** The letters near a touch at [x], [y] on [key], each with how far it is: 2 close by, up to 4. */
+    private fun near(key: Key, x: Float, y: Float): List<Pair<Char, Int>> {
+        val unit = (width - gap) / 10f
+        val out = ArrayList<Pair<Char, Int>>()
+        for ((other, r) in placed) {
+            if (other === key || other.kind != Key.Kind.LETTER) continue
+            // Distance in key widths, with rows counting a bit more than columns.
+            val d = hypot((x - r.centerX()) / unit, (y - r.centerY()) / rowHeight * 1.2f)
+            if (d < 1.7f) out += other.char to (1 + (d * 1.6f).roundToInt()).coerceIn(2, 4)
+        }
+        return out
+    }
+
+    override fun onDetachedFromWindow() {
+        super.onDetachedFromWindow()
+        stopHold()
+    }
+}

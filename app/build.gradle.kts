@@ -70,6 +70,15 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+
+    // The keyboard's word lists are read in place from the app's file, which needs them uncompressed.
+    androidResources {
+        noCompress += "dict"
+    }
+}
+
+dependencies {
+    implementation(project(":keyboard"))
 }
 
 // Every Dev build has the same versionCode, so any one installs over any other, older or newer.
