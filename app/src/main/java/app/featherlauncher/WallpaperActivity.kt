@@ -157,6 +157,7 @@ class WallpaperActivity : Activity() {
             // Choosing one half of the pair: only pictures, not Weather or another pair.
             if (pairTarget == null) {
                 addView(current())
+                addView(sectionTitle("Choose a wallpaper", null))
                 addView(featured())
             } else {
                 addView(Components.group(this@WallpaperActivity, p, listOf(
@@ -218,7 +219,12 @@ class WallpaperActivity : Activity() {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
         visibility = View.GONE
-        setPadding(dp(Ui.SPACE_L), dp(Ui.SPACE_XS), dp(Ui.SPACE_L), dp(Ui.SPACE_XL))
+        // A card of its own, so it reads as what's set now and not as one more picture to choose.
+        background = Ui.rounded(this@WallpaperActivity, palette.surfaceHigh, Ui.RADIUS_XL)
+        setPadding(dp(Ui.SPACE_M), dp(Ui.SPACE_M), dp(Ui.SPACE_L), dp(Ui.SPACE_M))
+        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            setMargins(dp(Ui.SPACE_L), dp(Ui.SPACE_XS), dp(Ui.SPACE_L), 0)
+        }
         currentBlock = this
         fillCurrent()
     }
@@ -272,7 +278,7 @@ class WallpaperActivity : Activity() {
     private fun screenPicture(picture: Bitmap?, lock: Boolean, height: Int) = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         addView(FrameLayout(this@WallpaperActivity).apply {
-            background = Ui.rounded(this@WallpaperActivity, palette.surfaceHigh, Ui.RADIUS_M)
+            background = Ui.rounded(this@WallpaperActivity, palette.surface, Ui.RADIUS_M)
             clipToOutline = true
             if (picture != null) addView(ImageView(this@WallpaperActivity).apply {
                 scaleType = ImageView.ScaleType.CENTER_CROP
@@ -282,7 +288,7 @@ class WallpaperActivity : Activity() {
                 format12Hour = "h:mm"
                 format24Hour = "H:mm"
                 setTextColor(0xFFFFFFFF.toInt())
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
                 typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)
                 setShadowLayer(dp(4).toFloat(), 0f, 0f, 0x66000000)
                 includeFontPadding = false
@@ -792,7 +798,7 @@ class WallpaperActivity : Activity() {
             gravity = Gravity.CENTER
         }
         private val hint = TextView(this@WallpaperActivity).apply {
-            text = "Drag to position the wallpaper"
+            text = "Pinch to zoom, drag to move"
             style(TextStyle.Label, 0xFFFFFFFF.toInt())
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             gravity = Gravity.CENTER
@@ -890,7 +896,7 @@ class WallpaperActivity : Activity() {
         fun show(bitmap: Bitmap) {
             loadingNote.visibility = View.GONE
             image.setPicture(bitmap)
-            if (image.canMove) hint.visibility = View.VISIBLE
+            hint.visibility = View.VISIBLE
             image.onMoved = { hint.animate().alpha(0f).setDuration(200).start() }
             setButton.isEnabled = true
             setButton.alpha = 1f
@@ -1049,20 +1055,23 @@ class WallpaperActivity : Activity() {
         }
     }
 
-    /** A picture that fills the screen and can be dragged to choose which part shows. */
+    /** A picture that fills the screen; it can be pinched bigger and dragged to choose which part shows. */
     private inner class PanImage : View(this@WallpaperActivity), OwnsDrag {
         private var bitmap: Bitmap? = null
         private val matrix = Matrix()
+        /** The smallest the picture goes: just covering the screen. */
+        private var cover = 1f
         private var scale = 1f
+        /** A second finger came or went: the next move only notes where the finger is, so the picture doesn't jump. */
+        private var regrab = false
+        /** How far apart two fingers were at the last move, 0 when that's to be measured afresh. */
+        private var span = 0f
         private var dx = 0f
         private var dy = 0f
         private var lastX = 0f
         private var lastY = 0f
         private val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
         var onMoved: (() -> Unit)? = null
-
-        /** Whether the picture is bigger than the screen in some direction, so dragging does something. */
-        val canMove: Boolean get() = bitmap?.let { it.width * scale > width + 1 || it.height * scale > height + 1 } ?: false
 
         init {
             isFocusable = false
@@ -1080,9 +1089,16 @@ class WallpaperActivity : Activity() {
         private fun fit() {
             val b = bitmap ?: return
             if (width == 0) return
-            scale = max(width / b.width.toFloat(), height / b.height.toFloat())
+            cover = max(width / b.width.toFloat(), height / b.height.toFloat())
+            scale = cover
             dx = (width - b.width * scale) / 2
             dy = (height - b.height * scale) / 2
+        }
+
+        /** Moves only as far as the picture still covers the whole screen. */
+        private fun keepCovering(b: Bitmap) {
+            dx = dx.coerceIn(width - b.width * scale, 0f)
+            dy = dy.coerceIn(height - b.height * scale, 0f)
         }
 
         override fun onDraw(canvas: Canvas) {
@@ -1099,15 +1115,42 @@ class WallpaperActivity : Activity() {
                 MotionEvent.ACTION_DOWN -> {
                     lastX = event.x
                     lastY = event.y
+                    regrab = false
+                    span = 0f
                 }
-                MotionEvent.ACTION_MOVE -> {
-                    // Moves only as far as the picture still covers the whole screen.
-                    dx = (dx + event.x - lastX).coerceIn(width - b.width * scale, 0f)
-                    dy = (dy + event.y - lastY).coerceIn(height - b.height * scale, 0f)
+                MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_POINTER_UP -> {
+                    regrab = true
+                    span = 0f
+                }
+                MotionEvent.ACTION_MOVE -> if (event.pointerCount >= 2) {
+                    // Two fingers: bigger or smaller as they spread or close, and along with the point between them.
+                    val midX = (event.getX(0) + event.getX(1)) / 2
+                    val midY = (event.getY(0) + event.getY(1)) / 2
+                    val now = kotlin.math.hypot(event.getX(0) - event.getX(1), event.getY(0) - event.getY(1))
+                    if (span > 0f && now > 0f) {
+                        val next = (scale * now / span).coerceIn(cover, cover * MAX_ZOOM)
+                        val change = next / scale
+                        dx = midX - (lastX - dx) * change
+                        dy = midY - (lastY - dy) * change
+                        scale = next
+                        keepCovering(b)
+                        invalidate()
+                        onMoved?.invoke()
+                    }
+                    span = now
+                    lastX = midX
+                    lastY = midY
+                } else {
+                    if (!regrab) {
+                        dx += event.x - lastX
+                        dy += event.y - lastY
+                        keepCovering(b)
+                        invalidate()
+                        onMoved?.invoke()
+                    }
+                    regrab = false
                     lastX = event.x
                     lastY = event.y
-                    invalidate()
-                    onMoved?.invoke()
                 }
             }
             return true
@@ -1231,9 +1274,11 @@ class WallpaperActivity : Activity() {
         fun collection(name: String) = COLLECTIONS.firstOrNull { it.first == name }?.second
 
         /** How wide each screen of the current wallpaper is drawn, in dp. */
-        private const val CURRENT_WIDTH = 84
+        private const val CURRENT_WIDTH = 72
         /** How wide each screen is drawn when choosing where a wallpaper goes, in dp. */
         private const val WHERE_WIDTH = 104
+        /** How far a wallpaper can be pinched in, times the size that just covers the screen. */
+        private const val MAX_ZOOM = 3f
         private const val FEATURED_WIDTH = 120
         private const val FEATURED_HEIGHT = 210
         private const val TILE_WIDTH = 112
