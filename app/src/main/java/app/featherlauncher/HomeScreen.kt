@@ -654,9 +654,13 @@ class HomeScreen(
         if (item.isWidget) startResize(item) else showItemMenu(item, view)
     }
 
-    /** Opens the item's menu (also used by the keypad Menu key). */
+    /**
+     * Opens the item's menu (also used by the keypad Menu key). Move, which moves it with the
+     * arrow keys, is only there when it's opened from the keypad: a finger drags instead.
+     */
     fun showItemMenu(item: HomeItem, view: View) {
         val anchor = rectInRoot(view)
+        val move = MenuItem("Move", R.drawable.ic_move) { startKeyMove(item) }.takeIf { !view.isInTouchMode }
         when (item.type) {
             HomeItem.Type.APP -> {
                 val entry = repo.find(item.ref) ?: return
@@ -664,8 +668,8 @@ class HomeScreen(
                     item.label ?: entry.label,
                     listOf(
                         shortcuts.menuItems(entry),
-                        listOf(
-                            MenuItem("Move", R.drawable.ic_move) { startKeyMove(item) },
+                        listOfNotNull(
+                            move,
                             MenuItem("Put in folder", R.drawable.ic_folder) { putInFolder(item, entry) },
                             MenuItem("Rename", R.drawable.ic_edit) { rename(item, entry.label) },
                             MenuItem("Remove", R.drawable.ic_close, danger = true) { remove(item) },
@@ -674,21 +678,21 @@ class HomeScreen(
                     anchor, repo.icon(entry),
                 ) { host.showAppInfo(entry) }
             }
-            HomeItem.Type.FOLDER -> overlays.showMenu(item.label ?: FOLDER_NAME, listOf(
-                MenuItem("Move", R.drawable.ic_move) { startKeyMove(item) },
+            HomeItem.Type.FOLDER -> overlays.showMenu(item.label ?: FOLDER_NAME, listOfNotNull(
+                move,
                 MenuItem("Rename", R.drawable.ic_edit) { rename(item, FOLDER_NAME) },
                 MenuItem("Remove", R.drawable.ic_close, danger = true) { remove(item) },
             ), anchor, folderIcon(item))
             HomeItem.Type.CLOCK -> overlays.showMenu(clockName(item), listOfNotNull(
                 widgetSettings(item),
-                MenuItem("Move", R.drawable.ic_move) { startKeyMove(item) },
+                move,
                 MenuItem("Resize", R.drawable.ic_height) { startResize(item) },
                 MenuItem("Remove", R.drawable.ic_close, danger = true) { remove(item) },
             ), anchor)
             HomeItem.Type.WIDGET -> {
                 val info = widgets.info(item.ref.toInt())
                 val label = info?.loadLabel(activity.packageManager) ?: "Widget"
-                val items = listOfNotNull(widgetSettings(item), MenuItem("Move", R.drawable.ic_move) { startKeyMove(item) }).toMutableList()
+                val items = listOfNotNull(widgetSettings(item), move).toMutableList()
                 if (info != null && info.resizeMode != 0) items += MenuItem("Resize", R.drawable.ic_height) { startResize(item) }
                 items += MenuItem("Remove", R.drawable.ic_close, danger = true) { remove(item) }
                 overlays.showMenu(label, items, anchor, info?.provider?.packageName?.let { pkg ->
