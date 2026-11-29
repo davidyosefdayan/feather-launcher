@@ -18,13 +18,13 @@ object Layouts {
         Page.LETTERS -> letters(language) + listOf(bottom(Key(Key.Kind.SYMBOLS, "?123", 1.5f), languageKey))
         Page.SYMBOLS -> listOf(
             texts("1234567890"),
-            texts(if (language == Language.HEBREW) "@#₪$%&-+()" else "@#$%&-+()/"),
+            texts(if (language.rightToLeft) "@#₪$%&-+()" else "@#$%&-+()/"),
             listOf(Key(Key.Kind.MORE_SYMBOLS, "=\\<", 1.5f)) + texts("*\"':;!?") + Key(Key.Kind.DELETE, width = 1.5f),
             bottom(Key(Key.Kind.LETTERS, language.alphabetLabel, 1.5f), languageKey),
         )
         Page.MORE_SYMBOLS -> listOf(
             texts("~`|•^={}[]"),
-            texts(if (language == Language.HEBREW) "\\/_<>€£°©®" else "\\_<>€£₪°©®"),
+            texts(if (language.rightToLeft) "\\/_<>€£°©®" else "\\_<>€£₪°©®"),
             listOf(Key(Key.Kind.SYMBOLS, "?123", 1.5f)) + texts("…«»¿¡§¶") + Key(Key.Kind.DELETE, width = 1.5f),
             bottom(Key(Key.Kind.LETTERS, language.alphabetLabel, 1.5f), languageKey),
         )

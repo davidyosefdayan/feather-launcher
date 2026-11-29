@@ -75,6 +75,15 @@ class PredictorTest {
         assertEquals('2', Keypad.digit('C'))
     }
 
+    @Test fun yiddish() {
+        val yi = dict("yi") ?: return
+        val p = Predictor(Language.YIDDISH, yi, UserWords())
+        // וואס (what) is 2 2 3 9; איז (is) is 3 5 6; ניין is 4 5 5 4.
+        assertEquals("וואס", t9(p, "2239").first())
+        assertEquals("איז", t9(p, "356").first())
+        assertTrue("ניין" in t9(p, "4554"))
+    }
+
     @Test fun realLists() {
         val en = dict("en") ?: return
         val p = Predictor(Language.ENGLISH, en, UserWords())

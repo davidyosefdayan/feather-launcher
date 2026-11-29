@@ -38,6 +38,10 @@ class Language(
     override fun toString() = code
 
     companion object {
+        private val HEBREW_KEYS = listOf("", "", "דהו", "אבג", "מנ", "יכל", "זחט", "רשת", "צק", "סעפ")
+        /** The Israeli standard layout, as Gboard and Samsung have it, finals included. */
+        private val HEBREW_ROWS = listOf("קראטוןםפ", "שדגכעיחלךף", "זסבהנמצתץ")
+
         val ENGLISH = Language(
             code = "en", name = "English", englishName = "English", label = "EN", alphabetLabel = "ABC", rightToLeft = false, cased = true,
             keys = listOf("", "", "abc", "def", "ghi", "jkl", "mno", "pqrs", "tuv", "wxyz"),
@@ -50,12 +54,20 @@ class Language(
          */
         val HEBREW = Language(
             code = "he", name = "עברית", englishName = "Hebrew", label = "עב", alphabetLabel = "אבג", rightToLeft = true, cased = false,
-            keys = listOf("", "", "דהו", "אבג", "מנ", "יכל", "זחט", "רשת", "צק", "סעפ"),
-            // The Israeli standard layout, as Gboard and Samsung have it, finals included.
-            touchRows = listOf("קראטוןםפ", "שדגכעיחלךף", "זסבהנמצתץ"),
+            keys = HEBREW_KEYS,
+            touchRows = HEBREW_ROWS,
         )
 
-        val ALL = listOf(ENGLISH, HEBREW)
+        /**
+         * Yiddish as it's typed on a Hebrew keyboard: the same letters on the same keys, final
+         * letters included, and words spelled without nikud (וו and יי written out).
+         */
+        val YIDDISH = Language(
+            code = "yi", name = "יידיש", englishName = "Yiddish", label = "יי", alphabetLabel = "אבג", rightToLeft = true, cased = false,
+            keys = HEBREW_KEYS, touchRows = HEBREW_ROWS,
+        )
+
+        val ALL = listOf(ENGLISH, HEBREW, YIDDISH)
 
         fun byCode(code: String): Language? = ALL.firstOrNull { it.code == code }
     }

@@ -937,7 +937,7 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
         nextWords = emptyList()
         val before = currentInputConnection?.getTextBeforeCursor(1, 0)?.toString().orEmpty()
         voicePrefix = if (before.isNotEmpty() && !before.last().isWhitespace()) " " else ""
-        voice.start(if (language.code == "he") "he-IL" else "en-US", language.englishName)
+        voice.start(when (language.code) { "he" -> "he-IL"; "en" -> "en-US"; else -> language.code }, language.englishName)
         showBar()
     }
 

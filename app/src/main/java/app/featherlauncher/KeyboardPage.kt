@@ -73,8 +73,12 @@ class KeyboardPage(private val s: SettingsActivity) {
                 s.overlays.showInput("Add a word", "", "Word", action = "Add") { text ->
                     val word = text.trim().split(' ').first()
                     if (word.isNotEmpty()) {
-                        // The word goes to the language its letters are in.
-                        val language = if (word.any(Letters::isHebrew)) Language.HEBREW else Language.ENGLISH
+                        // The word goes to a language its letters are in: the one typed in last
+                        // if it fits (Hebrew or Yiddish), else another that's on.
+                        val hebrewLetters = word.any(Letters::isHebrew)
+                        val fits = settings.languages.filter { it.rightToLeft == hebrewLetters }
+                        val language = settings.language.takeIf { it in fits } ?: fits.firstOrNull()
+                            ?: if (hebrewLetters) Language.HEBREW else Language.ENGLISH
                         val predictor = TypingData.predictor(s, language)
                         // Curses and the like are never suggested, so they aren't added either.
                         if (predictor.isBlocked(word)) {
