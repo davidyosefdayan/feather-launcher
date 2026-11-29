@@ -41,8 +41,8 @@ import java.util.concurrent.Executors
 import kotlin.math.max
 
 /**
- * Choosing a wallpaper without leaving the launcher, laid out like iOS's gallery: Weather,
- * your own photo and a light and dark pair on top; then collections of photos picked for
+ * Choosing a wallpaper without leaving the launcher, laid out like iOS's gallery: the current
+ * wallpaper; Weather, your own photo and Photo Shuffle; then collections of photos picked for
  * Feather (from Unsplash, through Picsum: nature and abstract, no people and nothing
  * religious); then colors. Whatever is picked opens full screen under a mock clock and dock,
  * can be dragged into place, and is set for the home screen, the lock screen or both.
@@ -74,8 +74,6 @@ class WallpaperActivity : Activity() {
     private var scroll: android.widget.ScrollView? = null
     /** The preview on top of the page, if one is open. */
     private var preview: Preview? = null
-    /** Which half of the light and dark pair is being chosen (null: setting a wallpaper normally). */
-    private var pairTarget: Boolean? = null
     /** The current wallpaper's pictures and words at the top of the page ([current]). */
     private var currentBlock: LinearLayout? = null
 
@@ -125,7 +123,6 @@ class WallpaperActivity : Activity() {
         when {
             overlays.dismiss() -> Unit
             preview != null -> closePreview()
-            pairTarget != null -> stopChoosingHalf()
             else -> finish()
         }
     }
@@ -150,26 +147,17 @@ class WallpaperActivity : Activity() {
         val header = header(p)
         page.addView(header)
         val tint = Ui.scrollTint(header, p.surface, p.surfaceScrolled)
-        pairTarget?.let { page.addView(pairBanner(p, it)) }
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(0, dp(Ui.SPACE_S), 0, insets.bottom + dp(Ui.SPACE_XL))
-            // Choosing one half of the pair: only pictures, not Weather or another pair.
-            if (pairTarget == null) {
-                addView(current())
-                addView(sectionTitle("Choose a wallpaper", null))
-                addView(featured())
-            } else {
-                addView(Components.group(this@WallpaperActivity, p, listOf(
-                    Components.row(this@WallpaperActivity, p, R.drawable.ic_photo, "Your photo",
-                        subtitle = "Choose a photo from the phone", chevron = true, inset = Ui.SPACE_L) { pickPhoto() },
-                )))
-            }
+            addView(current())
+            addView(sectionTitle("Choose a wallpaper", null))
+            addView(featured())
             addView(sectionTitle("Collections", "Photos from Unsplash, chosen for Feather"))
             COLLECTIONS.forEach { (name, ids) -> addView(collection(name, ids)) }
             addView(sectionTitle("Colors", null))
             addView(colors())
-            if (pairTarget == null) addView(Components.group(this@WallpaperActivity, p, listOf(
+            addView(Components.group(this@WallpaperActivity, p, listOf(
                 Components.row(this@WallpaperActivity, p, R.drawable.ic_open_external, "Other wallpaper apps",
                     subtitle = "Live wallpapers and other pickers", chevron = true, inset = Ui.SPACE_L) {
                     runCatching { startActivity(Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), "Wallpaper")) }
@@ -344,7 +332,7 @@ class WallpaperActivity : Activity() {
         scaleType = ImageView.ScaleType.CENTER
     }
 
-    /** Weather, your own photo, and the light and dark pair, side by side on top. */
+    /** Weather, your own photo and Photo Shuffle, side by side on top. */
     private fun featured(): View = HorizontalScrollView(this).apply {
         isHorizontalScrollBarEnabled = false
         clipToPadding = false
@@ -362,7 +350,6 @@ class WallpaperActivity : Activity() {
                 addView(centeredIcon(R.drawable.ic_photo), FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
             }, "Your photo", "From the phone"),
             captioned(shuffleCard(), "Photo Shuffle", if (Prefs(this@WallpaperActivity).shuffleOn) "In use" else "Rotates photos automatically"),
-            captioned(pairPreview(), "Light & dark", if (DarkMode.hasPair(this@WallpaperActivity)) "In use" else "Switches with dark mode"),
         ).forEachIndexed { i, v ->
             addView(v, LinearLayout.LayoutParams(dp(FEATURED_WIDTH), ViewGroup.LayoutParams.WRAP_CONTENT).apply { if (i > 0) marginStart = dp(Ui.SPACE_M) })
         }
@@ -405,7 +392,7 @@ class WallpaperActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(0, 0, 0, dp(Ui.SPACE_L))
             addView(TextView(this@WallpaperActivity).apply {
-                text = "Rotate your chosen photos or a collection on both the home and lock screens. Scheduled changes apply when the screen turns on or you return home. This replaces Weather wallpaper and removes any saved light and dark wallpaper pair."
+                text = "Rotate your chosen photos or a collection on both the home and lock screens. Scheduled changes apply when the screen turns on or you return home. This replaces Weather wallpaper."
                 style(TextStyle.Secondary, p.textSecondary)
                 setPadding(dp(Ui.SPACE_XL), 0, dp(Ui.SPACE_XL), dp(Ui.SPACE_L))
             })
@@ -452,175 +439,6 @@ class WallpaperActivity : Activity() {
             finish()
         } else {
             Toast.makeText(this, "Couldn't start Photo Shuffle. Try again.", Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    /** The pair's two pictures, half and half, or an invitation to choose them. Opens the pair's sheet. */
-    private fun pairPreview(): View = card("Light and dark wallpapers") { pairSheet() }.apply {
-        val halves = listOf(false, true).map { DarkMode.pairFile(this@WallpaperActivity, it) }
-        if (halves.none { it.exists() }) {
-            addView(centeredIcon(R.drawable.ic_moon), FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-            return@apply
-        }
-        addView(LinearLayout(this@WallpaperActivity).apply {
-            orientation = LinearLayout.HORIZONTAL
-            halves.forEach { file ->
-                addView(ImageView(this@WallpaperActivity).apply {
-                    scaleType = ImageView.ScaleType.CENTER_CROP
-                    if (file.exists()) io.execute {
-                        val b = BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = 8 })
-                        main.post { setImageBitmap(b) }
-                    }
-                }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
-            }
-        }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-    }
-
-    /**
-     * Where the pair is put together: both halves, each chosen from here. It comes back after
-     * each half is chosen, until both are, and says which one is still missing.
-     */
-    private fun pairSheet() {
-        val light = DarkMode.pairFile(this, false).exists()
-        val dark = DarkMode.pairFile(this, true).exists()
-        val column = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(0, 0, 0, dp(Ui.SPACE_L))
-            addView(TextView(this@WallpaperActivity).apply {
-                text = "One for light mode and one for dark mode. The wallpaper changes when dark mode turns on or off."
-                style(TextStyle.Secondary, palette.textSecondary)
-                setPadding(dp(Ui.SPACE_XL), 0, dp(Ui.SPACE_XL), dp(Ui.SPACE_L))
-            })
-            if (light != dark) addView(TextView(this@WallpaperActivity).apply {
-                text = "Choose the ${if (light) "dark" else "light"} mode wallpaper to finish."
-                style(TextStyle.Label, palette.text)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-                setPadding(dp(Ui.SPACE_XL), 0, dp(Ui.SPACE_XL), dp(Ui.SPACE_L))
-            })
-            addView(pairCard())
-        }
-        overlays.showSheet("Light and dark", column)
-    }
-
-    /** Back from choosing one half, without one: the pair's sheet again. */
-    private fun stopChoosingHalf() {
-        pairTarget = null
-        build()
-        pairSheet()
-    }
-
-    /** The two halves of the pair, side by side: each shows its picture, or asks to choose one. */
-    private fun pairCard(): View {
-        val p = palette
-        return LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(dp(Ui.SPACE_L), 0, dp(Ui.SPACE_L), 0)
-            listOf(false, true).forEach { dark ->
-                addView(LinearLayout(this@WallpaperActivity).apply {
-                    orientation = LinearLayout.VERTICAL
-                    val file = DarkMode.pairFile(this@WallpaperActivity, dark)
-                    addView(FrameLayout(this@WallpaperActivity).apply {
-                        background = Ui.rounded(this@WallpaperActivity, p.surfaceHigh, Ui.RADIUS_M)
-                        clipToOutline = true
-                        foreground = Ui.pressable(this@WallpaperActivity, Ui.RADIUS_M)
-                        isFocusable = true
-                        contentDescription = if (dark) "Dark mode wallpaper" else "Light mode wallpaper"
-                        if (file.exists()) {
-                            addView(ImageView(this@WallpaperActivity).apply {
-                                scaleType = ImageView.ScaleType.CENTER_CROP
-                                io.execute {
-                                    val b = BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = 4 })
-                                    main.post { setImageBitmap(b) }
-                                }
-                            }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-                        } else {
-                            addView(LinearLayout(this@WallpaperActivity).apply {
-                                orientation = LinearLayout.VERTICAL
-                                gravity = Gravity.CENTER
-                                addView(ImageView(this@WallpaperActivity).apply {
-                                    setImageResource(R.drawable.ic_add)
-                                    imageTintList = ColorStateList.valueOf(p.textSecondary)
-                                }, LinearLayout.LayoutParams(dp(24), dp(24)))
-                                addView(TextView(this@WallpaperActivity).apply {
-                                    text = "Choose"
-                                    style(TextStyle.Secondary, p.textSecondary)
-                                    gravity = Gravity.CENTER
-                                    setPadding(0, dp(Ui.SPACE_XS), 0, 0)
-                                })
-                            }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-                        }
-                        setOnClickListener {
-                            overlays.dismiss()
-                            pairTarget = dark
-                            build()
-                        }
-                    }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(150)))
-                    addView(LinearLayout(this@WallpaperActivity).apply {
-                        orientation = LinearLayout.HORIZONTAL
-                        gravity = Gravity.CENTER
-                        setPadding(0, dp(Ui.SPACE_S), 0, 0)
-                        addView(ImageView(this@WallpaperActivity).apply {
-                            setImageResource(if (dark) R.drawable.ic_moon else R.drawable.ic_sunrise)
-                            imageTintList = ColorStateList.valueOf(p.textSecondary)
-                        }, LinearLayout.LayoutParams(dp(16), dp(16)).apply { marginEnd = dp(Ui.SPACE_XS + 2) })
-                        addView(TextView(this@WallpaperActivity).apply {
-                            text = if (dark) "Dark mode" else "Light mode"
-                            style(TextStyle.Secondary, p.textSecondary)
-                        })
-                    })
-                }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    if (!dark) marginEnd = dp(Ui.SPACE_S)
-                })
-            }
-        }.let { card ->
-            if (!DarkMode.hasPair(this) && !DarkMode.pairFile(this, false).exists() && !DarkMode.pairFile(this, true).exists()) return card
-            LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                addView(card)
-                addView(TextView(this@WallpaperActivity).apply {
-                    text = if (DarkMode.hasPair(this@WallpaperActivity)) "Remove wallpaper pair" else "Clear selected wallpaper"
-                    style(TextStyle.Label, p.accent)
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-                    setPadding(dp(Ui.SPACE_XL), dp(Ui.SPACE_M), dp(Ui.SPACE_XL), 0)
-                    background = Ui.pressable(this@WallpaperActivity, Ui.RADIUS_PILL)
-                    isFocusable = true
-                    setOnClickListener {
-                        CurrentWallpaper.keep(this@WallpaperActivity)
-                        DarkMode.clearPair(this@WallpaperActivity)
-                        overlays.dismiss()
-                        build()
-                    }
-                })
-            }
-        }
-    }
-
-    /** While choosing one half of the pair: which one, and a way to stop. */
-    private fun pairBanner(p: Palette, dark: Boolean) = LinearLayout(this).apply {
-        orientation = LinearLayout.HORIZONTAL
-        gravity = Gravity.CENTER_VERTICAL
-        setPadding(dp(Ui.SPACE_L), 0, dp(Ui.SPACE_XS), 0)
-        background = Ui.rounded(this@WallpaperActivity, p.accentSurface, Ui.RADIUS_M)
-        addView(ImageView(this@WallpaperActivity).apply {
-            setImageResource(if (dark) R.drawable.ic_moon else R.drawable.ic_sunrise)
-            imageTintList = ColorStateList.valueOf(p.text)
-        }, LinearLayout.LayoutParams(dp(20), dp(20)))
-        addView(TextView(this@WallpaperActivity).apply {
-            text = "Choose the ${if (dark) "dark" else "light"} mode wallpaper"
-            style(TextStyle.Label, p.text)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(Ui.SPACE_M) })
-        addView(ImageView(this@WallpaperActivity).apply {
-            setImageResource(R.drawable.ic_close)
-            imageTintList = ColorStateList.valueOf(p.textSecondary)
-            scaleType = ImageView.ScaleType.CENTER
-            background = Ui.pressable(this@WallpaperActivity, Ui.RADIUS_PILL)
-            isFocusable = true
-            contentDescription = "Stop choosing"
-            setOnClickListener { stopChoosingHalf() }
-        }, LinearLayout.LayoutParams(dp(44), dp(44)))
-        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)).apply {
-            setMargins(dp(Ui.SPACE_L), 0, dp(Ui.SPACE_L), dp(Ui.SPACE_S))
         }
     }
 
@@ -806,14 +624,7 @@ class WallpaperActivity : Activity() {
             background = Ui.rounded(this@WallpaperActivity, 0x66000000, Ui.RADIUS_PILL)
             visibility = View.GONE
         }
-        /** Set while choosing one half of the light and dark pair. */
-        private val forPair = pairTarget
-        private val setButton = Components.pillButton(this@WallpaperActivity,
-            when (forPair) {
-                true -> "Use for dark mode"
-                false -> "Use for light mode"
-                null -> "Set wallpaper"
-            }, 0xFFFFFFFF.toInt(), 0xFF1B1C1F.toInt()) { if (forPair != null) usePair(forPair) else chooseWhere() }
+        private val setButton = Components.pillButton(this@WallpaperActivity, "Set wallpaper", 0xFFFFFFFF.toInt(), 0xFF1B1C1F.toInt()) { chooseWhere() }
 
         val view: View = FrameLayout(this@WallpaperActivity).apply {
             setBackgroundColor(0xFF000000.toInt())
@@ -992,28 +803,6 @@ class WallpaperActivity : Activity() {
             show()
             overlays.showSheet("Set wallpaper", column)
             button.requestFocus()
-        }
-
-        /** Keeps the picture as one half of the pair: home once both are chosen, otherwise back to the pair's sheet for the other. */
-        private fun usePair(dark: Boolean) {
-            val cropped = image.visibleArea(targetSize()) ?: return
-            setButton.isEnabled = false
-            // Weather and Photo Shuffle stay on until there's a whole pair to take their place.
-            if (DarkMode.pairFile(this@WallpaperActivity, !dark).exists()) {
-                WeatherWallpaper.stop(this@WallpaperActivity)
-                Shuffle.stop(this@WallpaperActivity)
-            }
-            DarkMode.saveToPair(this@WallpaperActivity, cropped, dark) {
-                if (DarkMode.hasPair(this@WallpaperActivity)) {
-                    startActivity(Intent(this@WallpaperActivity, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                    finish()
-                } else {
-                    pairTarget = null
-                    preview = null
-                    build()
-                    pairSheet()
-                }
-            }
         }
 
         /**

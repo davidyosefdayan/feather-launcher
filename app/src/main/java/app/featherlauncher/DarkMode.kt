@@ -47,14 +47,6 @@ object DarkMode {
 
     fun hasPair(context: Context) = pairFile(context, false).exists() && pairFile(context, true).exists()
 
-    /** Keeps [bitmap] as the light or dark wallpaper; sets it now if the phone is in that mode. */
-    fun saveToPair(context: Context, bitmap: Bitmap, dark: Boolean, done: () -> Unit) = io.execute {
-        pairFile(context, dark).outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
-        context.getSharedPreferences("launcher", Context.MODE_PRIVATE).edit().remove("pair_applied").apply()
-        applyPair(context)
-        android.os.Handler(android.os.Looper.getMainLooper()).post(done)
-    }
-
     fun clearPair(context: Context) {
         pairFile(context, false).delete()
         pairFile(context, true).delete()

@@ -437,7 +437,7 @@ class SettingsActivity : Activity() {
             },
         )))
         content.addView(Components.footnote(this, p,
-            "Choose how app icons look and whether to dim the wallpaper. To switch wallpapers with dark mode, choose a light and dark pair under Wallpaper."))
+            "Choose how app icons look and whether to dim the wallpaper."))
     }
 
     private fun lookName(look: IconLookSetting) = when (look) {
