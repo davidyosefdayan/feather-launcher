@@ -15,8 +15,9 @@ class NotificationSettings(private val s: SettingsActivity) {
 
     fun build(p: Palette) {
         val content = s.content
-        // Asked for once there's a filter that needs it, not before.
-        if (store.filters.isNotEmpty() && !NotificationService.isEnabled(s)) {
+        // Asked for once there's a filter, or an app limit holding notifications, that needs it.
+        val needed = store.filters.isNotEmpty() || AppLimits.get(s).limits.any { it.holdNotifications }
+        if (needed && !NotificationService.isEnabled(s)) {
             content.addView(s.spacer())
             content.addView(Components.group(s, p, listOf(
                 Components.row(s, p, R.drawable.ic_unlock, "Notification access", "Off", color = p.danger,
@@ -25,7 +26,7 @@ class NotificationSettings(private val s: SettingsActivity) {
                 },
             )))
             content.addView(Components.footnote(s, p,
-                "Filters need this. Open ${s.getString(R.string.app_name)} in the list and turn it on."))
+                "Filters and held notifications need this. Open ${s.getString(R.string.app_name)} in the list and turn it on."))
         }
 
         content.addView(s.heading(p, "Filters"))

@@ -165,6 +165,8 @@ class LimitSettings(private val s: SettingsActivity) {
         content.addView(Components.group(s, p, listOf(
             Components.toggleRow(s, p, 0, "Hold notifications", limit.holdNotifications) {
                 change(limit.copy(holdNotifications = it))
+                // Holding needs notification access; turning it on is the moment to ask.
+                if (it && !NotificationService.isEnabled(s)) Setup.NOTIFICATIONS.start(s)
             },
         )))
         content.addView(Components.footnote(s, p, if (NotificationService.isEnabled(s))
