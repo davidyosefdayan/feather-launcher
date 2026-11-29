@@ -55,6 +55,9 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
     private var showingForKeys = false
     /** Emoji are showing in place of the keys. */
     private var emojiShown = false
+    /** The tools are open in the suggestion bar. */
+    private var toolsOpen = false
+    private lateinit var clipboard: RecentClip
 
     /** Voice typing: a space to put before what's heard, and a message for the bar after it stops. */
     private var voicePrefix = ""
@@ -97,10 +100,12 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
         TypingData.loadNames(this)
         hasKeypad = findKeypad()
         voice = VoiceTyping(this, this)
+        clipboard = RecentClip(this) { showBar() }
     }
 
     override fun onDestroy() {
         voice.stop()
+        clipboard.close()
         backKey.unregister()
         main.removeCallbacksAndMessages(null)
         super.onDestroy()
@@ -203,12 +208,20 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
     private fun showBar() {
         val bar = bar ?: return
         val keys = touchShown || !hasKeypad
-        val message = if (voice.listening) "Speak now" else voiceMessage
-        val status = if (keys) null else status()
-        val choices = if (!composer.isEmpty) composer.choices else nextWords
-        val picked = if (!composer.isEmpty) composer.picked else -1
-        val tools = if (!keys) emptyList() else SuggestionBar.Tool.entries.filter { it != SuggestionBar.Tool.VOICE || voice.isAvailable }
-        bar.show(choices, picked, status, if (keys) null else hint(), tools, message)
+        val composing = !composer.isEmpty
+        bar.show(SuggestionBar.Content(
+            choices = if (composing) composer.choices else nextWords,
+            picked = if (composing) composer.picked else -1,
+            typed = composer.typedChoice,
+            status = if (keys) null else status(),
+            hint = if (keys) null else hint(),
+            keys = keys,
+            toolsOpen = keys && toolsOpen,
+            voice = voice.isAvailable,
+            clip = if (keys && !composing && nextWords.isEmpty()) clipboard.recent() else null,
+            message = if (voice.listening) "Speak now" else voiceMessage,
+            rightToLeft = language.rightToLeft,
+        ))
         backKey.update(window, backDeletes())
     }
 
@@ -289,6 +302,7 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
         finishTap()
         finishWord()
         emojiShown = false
+        toolsOpen = false
         backKey.unregister()
         super.onFinishInputView(finishingInput)
     }
@@ -718,6 +732,7 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
 
     override fun onLetter(c: Char, near: List<Pair<Char, Int>>) {
         endVoice()
+        toolsOpen = false
         cancelTapIfComposing()
         if (plain) {
             currentInputConnection?.commitText(c.toString(), 1)
@@ -849,17 +864,36 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
 
     override fun onTool(tool: SuggestionBar.Tool) {
         when (tool) {
+            SuggestionBar.Tool.MENU -> {
+                toolsOpen = !toolsOpen
+                if (!toolsOpen && emojiShown) emojiShown = false
+                refresh()
+            }
             SuggestionBar.Tool.EMOJI -> {
+                toolsOpen = false
                 emojiShown = !emojiShown
                 refresh()
             }
-            SuggestionBar.Tool.VOICE -> startVoice()
+            SuggestionBar.Tool.VOICE -> { toolsOpen = false; startVoice() }
             SuggestionBar.Tool.SETTINGS -> {
+                toolsOpen = false
                 finishTap()
                 finishWord()
                 host?.openSettings(this)
             }
         }
+    }
+
+    /** The copied text in the bar was touched: it goes in, as if pasted. */
+    override fun onClip() {
+        val text = clipboard.take() ?: return
+        endVoice()
+        finishTap()
+        finishWord()
+        currentInputConnection?.commitText(text, 1)
+        nextWords = emptyList()
+        updateShift()
+        showBar()
     }
 
     // endregion

@@ -33,6 +33,8 @@ class Composer(var predictor: Predictor) {
         private set
 
     val isEmpty get() = slots.isEmpty()
+    /** Which choice is the letters as typed (touch and abc), or -1 (T9, a swipe). */
+    val typedChoice get() = if (!isEmpty && !usesKeys && !isSwiped) 0 else -1
     val size get() = slots.size
     /** Whether any letter was typed with a number key in T9. */
     val usesKeys get() = slots.any { it.digit >= 0 }

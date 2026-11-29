@@ -132,7 +132,9 @@ class TouchKeyboardView(context: Context) : View(context) {
     }
 
     override fun onDraw(canvas: Canvas) {
-        canvas.drawColor(colors.background)
+        // Only its own area: the canvas reaches over the suggestion bar, for key pop-ups.
+        keyPaint.color = colors.background
+        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), keyPaint)
         val pressed = down.values.map { it.first }.toSet()
         for ((key, rect) in placed) {
             val special = key.kind !in setOf(Key.Kind.LETTER, Key.Kind.TEXT, Key.Kind.SPACE)

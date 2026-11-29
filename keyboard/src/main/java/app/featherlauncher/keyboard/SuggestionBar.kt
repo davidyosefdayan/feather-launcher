@@ -11,13 +11,20 @@ import android.view.View
 import kotlin.math.roundToInt
 
 /**
- * The strip above the keys. While a word is typed: the words to choose from, with the picked
- * one marked. Otherwise, with the number keys: what they type (T9 · English) and a hint; with
- * the keys on the screen: buttons for emoji, voice typing and settings. During voice typing:
- * what's being heard.
+ * The strip above the keys, laid out as on Gboard.
+ *
+ * With the keys on the screen: a button for the tools on the left, the mic on the right, and
+ * between them up to three words with lines between them. With nothing typed, it shows what was
+ * just copied, to paste. With the tools open: emoji and settings.
+ *
+ * Typing with the number keys: what they type on the left (T9 · English), then the words, or a
+ * hint. The words go in reading order (right to left in Hebrew), so Left and Right move the way
+ * they point; arrows show there are more.
+ *
+ * During voice typing: a mic and what's happening.
  */
 class SuggestionBar(context: Context) : View(context) {
-    enum class Tool { EMOJI, VOICE, SETTINGS }
+    enum class Tool { MENU, EMOJI, VOICE, SETTINGS }
 
     interface Listener {
         fun onChoice(index: Int)
@@ -26,21 +33,42 @@ class SuggestionBar(context: Context) : View(context) {
         fun onTool(tool: Tool)
         /** The message (voice typing) was touched. */
         fun onMessage()
+        /** The copied text was touched, to paste it. */
+        fun onClip()
     }
+
+    /** What the bar shows. */
+    data class Content(
+        val choices: List<String> = emptyList(),
+        /** The choice that goes in on Space: bold. */
+        val picked: Int = -1,
+        /** The choice that's the letters as typed, shown in quotes, or -1. */
+        val typed: Int = -1,
+        /** Typing with the number keys: the label on the left and a box around [picked]. */
+        val status: String? = null,
+        /** Said in the middle when there are no choices (number keys). */
+        val hint: String? = null,
+        /** The keys are on the screen: the tools button and the mic. */
+        val keys: Boolean = false,
+        /** The tools are open in the bar. */
+        val toolsOpen: Boolean = false,
+        /** Voice typing can be used. */
+        val voice: Boolean = false,
+        /** Text copied a moment ago, offered to paste when nothing's typed. */
+        val clip: String? = null,
+        /** Replaces everything: voice typing. */
+        val message: String? = null,
+        val rightToLeft: Boolean = false,
+    )
 
     var listener: Listener? = null
     var colors = KeyboardColors.default(false)
         set(value) { field = value; invalidate() }
 
-    private var choices: List<String> = emptyList()
-    private var picked = -1
-    private var status: String? = null
-    private var hint: String? = null
-    private var tools: List<Tool> = emptyList()
-    private var message: String? = null
+    private var content = Content()
 
     private val density = resources.displayMetrics.density
-    private val pad = 12 * density
+    private val pad = 10 * density
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
     private val statusPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; typeface = Typeface.DEFAULT_BOLD }
     private val iconPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -48,25 +76,16 @@ class SuggestionBar(context: Context) : View(context) {
     }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val path = Path()
-    private val cells = ArrayList<RectF>()
-    private val toolCells = ArrayList<Pair<Tool, RectF>>()
-    private var statusCell: RectF? = null
+
+    /** What can be touched, and where. */
+    private val targets = ArrayList<Pair<RectF, () -> Unit>>()
+
     var barHeight = (38 * density).roundToInt()
         set(value) { if (field != value) { field = value; requestLayout() } }
 
-    /**
-     * Shows [choices] (with [picked] marked), or when there are none, [hint] or the [tools].
-     * [status] is the label on the left; [message] replaces everything (voice typing).
-     */
-    fun show(choices: List<String>, picked: Int, status: String?, hint: String?, tools: List<Tool>, message: String? = null) {
-        if (this.choices == choices && this.picked == picked && this.status == status && this.hint == hint &&
-            this.tools == tools && this.message == message) return
-        this.choices = choices
-        this.picked = picked
-        this.status = status
-        this.hint = hint
-        this.tools = tools
-        this.message = message
+    fun show(content: Content) {
+        if (this.content == content) return
+        this.content = content
         invalidate()
     }
 
@@ -76,93 +95,177 @@ class SuggestionBar(context: Context) : View(context) {
 
     private fun centerY(paint: Paint) = barHeight / 2f - (paint.descent() + paint.ascent()) / 2
 
+    private fun target(r: RectF, action: () -> Unit) { targets += r to action }
+
     override fun onDraw(canvas: Canvas) {
         canvas.drawColor(colors.background)
         textPaint.textSize = barHeight * 0.42f
         statusPaint.textSize = barHeight * 0.32f
-        cells.clear()
-        toolCells.clear()
-        statusCell = null
+        targets.clear()
+        val c = content
+        val l = listener
+        val h = barHeight.toFloat()
 
-        message?.let {
-            // Voice typing: a microphone in the accent color and what's heard.
-            mic(canvas, pad + barHeight * 0.25f, barHeight / 2f, colors.accent)
+        c.message?.let {
+            // Voice typing: a mic in the accent color and what's happening.
+            mic(canvas, pad + barHeight * 0.25f, h / 2, colors.accent)
             textPaint.color = colors.text
             textPaint.typeface = Typeface.DEFAULT
             canvas.drawText(ellipsize(it, width - pad * 4 - barHeight), width / 2f, centerY(textPaint), textPaint)
+            target(RectF(0f, 0f, width.toFloat(), h)) { l?.onMessage() }
             return
         }
 
         var left = 0f
-        status?.let { s ->
+        var right = width.toFloat()
+        if (c.keys) {
+            // The tools button on the left, the mic on the right.
+            val r = RectF(0f, 0f, h * 1.2f, h)
+            if (c.toolsOpen) {
+                fill.color = colors.selected
+                canvas.drawCircle(r.centerX(), r.centerY(), h * 0.4f, fill)
+            }
+            grid(canvas, r.centerX(), r.centerY(), colors.textSecondary)
+            target(r) { l?.onTool(Tool.MENU) }
+            left = r.right
+            if (c.voice) {
+                val m = RectF(width - h * 1.2f, 0f, width.toFloat(), h)
+                mic(canvas, m.centerX(), m.centerY(), colors.textSecondary)
+                target(m) { l?.onTool(Tool.VOICE) }
+                right = m.left
+            }
+        }
+        c.status?.let { s ->
             val w = statusPaint.measureText(s) + pad * 1.5f
-            val r = RectF(left, 0f, left + w, barHeight.toFloat())
-            statusCell = r
+            val r = RectF(left, 0f, left + w, h)
             statusPaint.color = colors.accent
             canvas.drawText(s, r.centerX(), centerY(statusPaint), statusPaint)
+            target(r) { l?.onStatus() }
             left += w
         }
 
-        if (choices.isEmpty()) {
-            when {
-                tools.isNotEmpty() -> drawTools(canvas, left)
-                hint != null -> {
-                    textPaint.color = colors.textSecondary
-                    textPaint.typeface = Typeface.DEFAULT
-                    val size = textPaint.textSize
-                    textPaint.textSize = barHeight * 0.32f
-                    val room = width - left - pad
-                    canvas.drawText(ellipsize(hint!!, room), left + (width - left) / 2f, centerY(textPaint), textPaint)
-                    textPaint.textSize = size
-                }
+        when {
+            c.toolsOpen -> drawTools(canvas, left, right)
+            c.choices.isNotEmpty() -> drawChoices(canvas, left, right)
+            c.clip != null -> drawClip(canvas, left, right, c.clip)
+            c.hint != null -> {
+                textPaint.color = colors.textSecondary
+                textPaint.typeface = Typeface.DEFAULT
+                textPaint.textSize = barHeight * 0.32f
+                canvas.drawText(ellipsize(c.hint, right - left - pad), (left + right) / 2, centerY(textPaint), textPaint)
             }
-            return
         }
+    }
 
-        // Each word gets an equal share if they fit, as Gboard's three; longer lists are cut
-        // to what fits, keeping the picked one in view.
-        val widths = choices.map { textPaint.measureText(it) + pad * 2 }
-        val room = width - left
-        val share = room / minOf(choices.size, 3)
-        var first = 0
-        while (first < picked && (first..picked).sumOf { maxOf(widths[it], share).toDouble() } > room) first++
-        var x = left
-        for (i in choices.indices) {
-            if (i < first) { cells += RectF(); continue }
-            val w = maxOf(widths[i], share)
-            if (x + w > width + 0.5f && i > first) break
-            val r = RectF(x, 0f, minOf(x + w, width.toFloat()), barHeight.toFloat())
-            cells += r
-            if (i == picked) {
+    /**
+     * Up to three choices, as many as fit, in reading order with lines between. The picked one is
+     * bold; with the number keys it also gets a box, since Left and Right move it. Further
+     * choices come into view as the picked one moves to them.
+     */
+    private fun drawChoices(canvas: Canvas, left: Float, right: Float) {
+        val c = content
+        val h = barHeight.toFloat()
+        textPaint.textSize = barHeight * 0.42f
+        val room = right - left
+        // As many as fit, up to three, each in an equal share.
+        var count = minOf(3, c.choices.size)
+        while (count > 1 && c.choices.take(count).any { measure(label(it)) + pad * 2 > room / count }) count--
+        // The first one shown: from the start, until the picked one is past the end.
+        val first = if (c.picked < count) 0 else minOf(c.picked - count + 1, c.choices.size - count)
+        val share = room / count
+        val box = c.status != null
+        for (slot in 0 until count) {
+            val i = first + slot
+            if (i >= c.choices.size) break
+            val x = if (c.rightToLeft) right - (slot + 1) * share else left + slot * share
+            val r = RectF(x, 0f, x + share, h)
+            if (i == c.picked && box) {
                 fill.color = colors.selected
                 val inset = 4 * density
                 canvas.drawRoundRect(r.left + inset, r.top + inset, r.right - inset, r.bottom - inset, 8 * density, 8 * density, fill)
             }
             textPaint.color = colors.text
-            textPaint.typeface = if (i == picked) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-            canvas.drawText(ellipsize(choices[i], r.width() - pad), r.centerX(), centerY(textPaint), textPaint)
-            x += w
+            textPaint.typeface = if (i == c.picked) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+            canvas.drawText(ellipsize(label(c.choices[i], i == c.typed), share - pad), r.centerX(), centerY(textPaint), textPaint)
+            target(r) { listener?.onChoice(i) }
+            // A line between words.
+            if (slot > 0) {
+                fill.color = colors.textSecondary
+                fill.alpha = 60
+                val lx = if (c.rightToLeft) r.right else r.left
+                canvas.drawRect(lx - density / 2, h * 0.28f, lx + density / 2, h * 0.72f, fill)
+                fill.alpha = 255
+            }
+        }
+        // Arrows when there are more choices to either side, for the number keys.
+        if (box) {
+            textPaint.color = colors.textSecondary
+            textPaint.typeface = Typeface.DEFAULT
+            textPaint.textSize = barHeight * 0.36f
+            val before = first > 0
+            val after = first + count < c.choices.size
+            val startX = if (c.rightToLeft) right - pad * 0.4f else left + pad * 0.4f
+            val endX = if (c.rightToLeft) left + pad * 0.4f else right - pad * 0.4f
+            if (before) canvas.drawText(if (c.rightToLeft) "›" else "‹", startX, centerY(textPaint), textPaint)
+            if (after) canvas.drawText(if (c.rightToLeft) "‹" else "›", endX, centerY(textPaint), textPaint)
         }
     }
 
-    /** Emoji, voice typing and settings, spread across the bar. */
-    private fun drawTools(canvas: Canvas, left: Float) {
-        val list = tools
-        val w = (width - left) / list.size
+    private fun label(word: String, typed: Boolean = false) = if (typed) "“$word”" else word
+
+    private fun measure(text: String) = textPaint.measureText(text)
+
+    /** What was just copied, in a rounded chip with a clipboard, to paste. */
+    private fun drawClip(canvas: Canvas, left: Float, right: Float, clip: String) {
+        val h = barHeight.toFloat()
+        textPaint.textSize = barHeight * 0.36f
+        textPaint.typeface = Typeface.DEFAULT
+        val text = ellipsize(clip.replace('\n', ' '), minOf(right - left - h * 2, width * 0.5f))
+        val w = textPaint.measureText(text) + h * 1.3f
+        val cx = (left + right) / 2
+        val r = RectF(cx - w / 2, h * 0.14f, cx + w / 2, h * 0.86f)
+        fill.color = colors.key
+        canvas.drawRoundRect(r, r.height() / 2, r.height() / 2, fill)
+        clipboard(canvas, r.left + h * 0.42f, r.centerY(), colors.text)
+        textPaint.color = colors.text
+        canvas.drawText(text, r.left + h * 0.7f + textPaint.measureText(text) / 2, centerY(textPaint), textPaint)
+        target(r) { listener?.onClip() }
+    }
+
+    /** Emoji and settings, spread across the bar. */
+    private fun drawTools(canvas: Canvas, left: Float, right: Float) {
+        val list = listOf(Tool.EMOJI, Tool.SETTINGS)
+        val w = (right - left) / list.size
         list.forEachIndexed { i, tool ->
             val r = RectF(left + i * w, 0f, left + (i + 1) * w, barHeight.toFloat())
-            toolCells += tool to r
-            val cx = r.centerX()
-            val cy = r.centerY()
             when (tool) {
-                Tool.EMOJI -> smiley(canvas, cx, cy, colors.textSecondary)
-                Tool.VOICE -> mic(canvas, cx, cy, colors.textSecondary)
-                Tool.SETTINGS -> gear(canvas, cx, cy, colors.textSecondary)
+                Tool.EMOJI -> smiley(canvas, r.centerX(), r.centerY(), colors.textSecondary)
+                else -> gear(canvas, r.centerX(), r.centerY(), colors.textSecondary)
             }
+            target(r) { listener?.onTool(tool) }
         }
     }
 
     private val s get() = barHeight * 0.22f
+
+    private fun grid(canvas: Canvas, cx: Float, cy: Float, color: Int) {
+        fill.color = color
+        val d = s * 0.55f
+        val r = s * 0.42f
+        for (dx in listOf(-d, d)) for (dy in listOf(-d, d)) {
+            canvas.drawRoundRect(cx + dx - r, cy + dy - r, cx + dx + r, cy + dy + r, r * 0.4f, r * 0.4f, fill)
+        }
+    }
+
+    private fun clipboard(canvas: Canvas, cx: Float, cy: Float, color: Int) {
+        iconPaint.color = color
+        val w = s * 0.7f
+        val h = s * 0.9f
+        canvas.drawRoundRect(cx - w, cy - h, cx + w, cy + h, s * 0.15f, s * 0.15f, iconPaint)
+        canvas.drawLine(cx - w * 0.45f, cy - h * 0.15f, cx + w * 0.45f, cy - h * 0.15f, iconPaint)
+        canvas.drawLine(cx - w * 0.45f, cy + h * 0.35f, cx + w * 0.2f, cy + h * 0.35f, iconPaint)
+        canvas.drawLine(cx - w * 0.35f, cy - h, cx + w * 0.35f, cy - h, iconPaint)
+    }
 
     private fun smiley(canvas: Canvas, cx: Float, cy: Float, color: Int) {
         iconPaint.color = color
@@ -201,13 +304,7 @@ class SuggestionBar(context: Context) : View(context) {
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (event.actionMasked != MotionEvent.ACTION_UP) return true
-        val x = event.x
-        val l = listener ?: return true
-        if (message != null) return true.also { l.onMessage() }
-        if (statusCell?.let { x >= it.left && x <= it.right } == true) return true.also { l.onStatus() }
-        toolCells.firstOrNull { x >= it.second.left && x <= it.second.right }?.let { return true.also { _ -> l.onTool(it.first) } }
-        val i = cells.indexOfFirst { !it.isEmpty && x >= it.left && x <= it.right }
-        if (i >= 0) l.onChoice(i)
+        targets.firstOrNull { it.first.contains(event.x, event.y.coerceIn(0f, barHeight - 1f)) }?.second?.invoke()
         return true
     }
 }
