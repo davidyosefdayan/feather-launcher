@@ -55,8 +55,6 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
     private var showingForKeys = false
     /** Emoji are showing in place of the keys. */
     private var emojiShown = false
-    /** The tools are open in the suggestion bar. */
-    private var toolsOpen = false
     /** Searching emoji: what's been typed to search, or null when not searching. */
     private var emojiSearch: StringBuilder? = null
     private lateinit var clipboard: RecentClip
@@ -218,7 +216,6 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
             status = if (keys) null else status(),
             hint = if (keys) null else hint(),
             keys = keys,
-            toolsOpen = keys && toolsOpen,
             voice = voice.isAvailable,
             clip = if (keys && !composing && nextWords.isEmpty()) clipboard.recent() else null,
             message = if (voice.listening) "Speak now" else voiceMessage,
@@ -307,7 +304,6 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
         finishTap()
         finishWord()
         emojiShown = false
-        toolsOpen = false
         emojiSearch = null
         backKey.unregister()
         super.onFinishInputView(finishingInput)
@@ -740,7 +736,6 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
     override fun onLetter(c: Char, near: List<Pair<Char, Int>>) {
         if (typeInSearch(c.toString())) return
         endVoice()
-        toolsOpen = false
         cancelTapIfComposing()
         if (plain) {
             currentInputConnection?.commitText(c.toString(), 1)
@@ -881,19 +876,12 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
 
     override fun onTool(tool: SuggestionBar.Tool) {
         when (tool) {
-            SuggestionBar.Tool.MENU -> {
-                toolsOpen = !toolsOpen
-                if (!toolsOpen && emojiShown) emojiShown = false
-                refresh()
-            }
             SuggestionBar.Tool.EMOJI -> {
-                toolsOpen = false
                 emojiShown = !emojiShown
                 refresh()
             }
-            SuggestionBar.Tool.VOICE -> { toolsOpen = false; startVoice() }
+            SuggestionBar.Tool.VOICE -> startVoice()
             SuggestionBar.Tool.SETTINGS -> {
-                toolsOpen = false
                 finishTap()
                 finishWord()
                 host?.openSettings(this)

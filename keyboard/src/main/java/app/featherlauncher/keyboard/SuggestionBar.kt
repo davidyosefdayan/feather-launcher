@@ -13,9 +13,9 @@ import kotlin.math.roundToInt
 /**
  * The strip above the keys, laid out as on Gboard.
  *
- * With the keys on the screen: a button for the tools on the left, the mic on the right, and
- * between them up to three words with lines between them. With nothing typed, it shows what was
- * just copied, to paste. With the tools open: emoji and settings.
+ * With the keys on the screen: emoji on the left (and settings, while nothing's typed), the mic
+ * on the right, and between them up to three words with lines between them. With nothing typed,
+ * it shows what was just copied, to paste.
  *
  * Typing with the number keys: what they type on the left (T9 · English), then the words, or a
  * hint. The words go in reading order (right to left in Hebrew), so Left and Right move the way
@@ -27,7 +27,7 @@ import kotlin.math.roundToInt
  * During voice typing: a mic and what's happening.
  */
 class SuggestionBar(context: Context) : View(context) {
-    enum class Tool { MENU, EMOJI, VOICE, SETTINGS, SEARCH, BACK }
+    enum class Tool { EMOJI, VOICE, SETTINGS, SEARCH, BACK }
 
     interface Listener {
         fun onChoice(index: Int)
@@ -51,10 +51,8 @@ class SuggestionBar(context: Context) : View(context) {
         val status: String? = null,
         /** Said in the middle when there are no choices (number keys). */
         val hint: String? = null,
-        /** The keys are on the screen: the tools button and the mic. */
+        /** The keys are on the screen: the emoji and settings buttons, and the mic. */
         val keys: Boolean = false,
-        /** The tools are open in the bar. */
-        val toolsOpen: Boolean = false,
         /** Voice typing can be used. */
         val voice: Boolean = false,
         /** Text copied a moment ago, offered to paste when nothing's typed. */
@@ -132,15 +130,21 @@ class SuggestionBar(context: Context) : View(context) {
         var left = 0f
         var right = width.toFloat()
         if (c.keys) {
-            // The tools button on the left, the mic on the right.
+            // Emoji on the left (marked while they're showing), the mic on the right.
             val r = RectF(0f, 0f, h * 1.2f, h)
-            if (c.toolsOpen) {
+            if (c.emojiOpen) {
                 fill.color = colors.selected
                 canvas.drawCircle(r.centerX(), r.centerY(), h * 0.4f, fill)
             }
-            grid(canvas, r.centerX(), r.centerY(), colors.textSecondary)
-            target(r) { l?.onTool(Tool.MENU) }
+            smiley(canvas, r.centerX(), r.centerY(), colors.textSecondary)
+            target(r) { l?.onTool(Tool.EMOJI) }
             left = r.right
+            // Settings beside it while there's nothing else to show.
+            if (!c.emojiOpen && c.choices.isEmpty()) {
+                val g = RectF(left, 0f, left + h * 1.2f, h)
+                gear(canvas, g.centerX(), g.centerY(), colors.textSecondary)
+                target(g) { l?.onTool(Tool.SETTINGS) }
+            }
             if (c.voice) {
                 val m = RectF(width - h * 1.2f, 0f, width.toFloat(), h)
                 mic(canvas, m.centerX(), m.centerY(), colors.textSecondary)
@@ -158,7 +162,6 @@ class SuggestionBar(context: Context) : View(context) {
         }
 
         when {
-            c.toolsOpen -> drawTools(canvas, left, right)
             c.emojiOpen -> drawSearchBox(canvas, left, right, null)
             c.choices.isNotEmpty() -> drawChoices(canvas, left, right)
             c.clip != null -> drawClip(canvas, left, right, c.clip)
@@ -225,7 +228,12 @@ class SuggestionBar(context: Context) : View(context) {
         }
     }
 
-    private fun label(word: String, typed: Boolean = false) = if (typed) "“$word”" else word
+    /** A word, in quotes if it's the letters as typed. Curly quotes turn around in Hebrew, so it gets straight ones. */
+    private fun label(word: String, typed: Boolean = false) = when {
+        !typed -> word
+        content.rightToLeft -> "\"$word\""
+        else -> "“$word”"
+    }
 
     private fun measure(text: String) = textPaint.measureText(text)
 
@@ -321,30 +329,7 @@ class SuggestionBar(context: Context) : View(context) {
         target(r) { listener?.onClip() }
     }
 
-    /** Emoji and settings, spread across the bar. */
-    private fun drawTools(canvas: Canvas, left: Float, right: Float) {
-        val list = listOf(Tool.EMOJI, Tool.SETTINGS)
-        val w = (right - left) / list.size
-        list.forEachIndexed { i, tool ->
-            val r = RectF(left + i * w, 0f, left + (i + 1) * w, barHeight.toFloat())
-            when (tool) {
-                Tool.EMOJI -> smiley(canvas, r.centerX(), r.centerY(), colors.textSecondary)
-                else -> gear(canvas, r.centerX(), r.centerY(), colors.textSecondary)
-            }
-            target(r) { listener?.onTool(tool) }
-        }
-    }
-
     private val s get() = barHeight * 0.22f
-
-    private fun grid(canvas: Canvas, cx: Float, cy: Float, color: Int) {
-        fill.color = color
-        val d = s * 0.55f
-        val r = s * 0.42f
-        for (dx in listOf(-d, d)) for (dy in listOf(-d, d)) {
-            canvas.drawRoundRect(cx + dx - r, cy + dy - r, cx + dx + r, cy + dy + r, r * 0.4f, r * 0.4f, fill)
-        }
-    }
 
     private fun clipboard(canvas: Canvas, cx: Float, cy: Float, color: Int) {
         iconPaint.color = color
