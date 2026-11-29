@@ -74,6 +74,9 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
     /** The last word was corrected on Space: the correction and what was typed, so Delete can undo it. */
     private var lastCorrection: Pair<String, String>? = null
 
+    /** Where the cursor is in the text box, as it last said, or -1 if not known. */
+    private var cursor = -1
+
     /** Keys pressed whose release this keyboard handles, and those already held long enough. */
     private val tracked = HashSet<Int>()
     private val held = HashSet<Int>()
@@ -123,6 +126,8 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
         val emoji = EmojiPanel(this).also { it.listener = this; it.visibility = View.GONE; emoji = it }
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            // A pressed key's pop-up reaches up over the suggestion bar.
+            clipChildren = false
             addView(bar)
             addView(touch)
             addView(emoji)
@@ -191,6 +196,7 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
         touch.shift = shift
         touch.enterAction = enterAction()
         touch.swipeEnabled = !plain
+        touch.roomAbove = bar.barHeight
         showBar()
     }
 
@@ -240,6 +246,7 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
     override fun onStartInput(info: EditorInfo, restarting: Boolean) {
         super.onStartInput(info, restarting)
         typing = true
+        cursor = info.initialSelEnd
         cancelTap()
         composer.clear()
         nextWords = emptyList()
@@ -298,6 +305,7 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
     /** The cursor moved without the keyboard (a touch in the text): the word being typed is left as it is. */
     override fun onUpdateSelection(oldSelStart: Int, oldSelEnd: Int, newSelStart: Int, newSelEnd: Int, candidatesStart: Int, candidatesEnd: Int) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
+        cursor = newSelEnd
         if (!composer.isEmpty && (newSelStart != candidatesEnd || newSelEnd != candidatesEnd)) {
             cancelTap()
             composer.clear()
@@ -774,6 +782,38 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
         ic.endBatchEdit()
     }
 
+    /** The space bar slid: the word being typed goes in, and the cursor moves as the finger does. */
+    override fun onMoveCursor(by: Int) {
+        endVoice()
+        finishTap()
+        finishWord()
+        nextWords = emptyList()
+        val ic = currentInputConnection ?: return
+        val before = ic.getTextBeforeCursor(MAX_CURSOR_STEP, 0)?.toString().orEmpty()
+        val after = ic.getTextAfterCursor(MAX_CURSOR_STEP, 0)?.toString().orEmpty()
+        // Steps in the text, back (-) or forward (+). The finger moves on the screen: in Hebrew
+        // the next letter is to the left, so a step left goes forward.
+        var move = 0
+        repeat(kotlin.math.abs(by)) {
+            val nextChar = after.getOrNull(move)
+            val prevChar = before.getOrNull(before.length + move - 1)
+            move += if (by < 0) {
+                if (nextChar != null && isRightToLeft(nextChar)) 1 else if (prevChar != null) -1 else 0
+            } else {
+                if (prevChar != null && isRightToLeft(prevChar)) -1 else if (nextChar != null) 1 else 0
+            }
+        }
+        if (move != 0 && cursor >= 0) {
+            val at = (cursor + move).coerceIn(cursor - before.length, cursor + after.length)
+            ic.setSelection(at, at)
+        }
+        showBar()
+    }
+
+    private fun isRightToLeft(c: Char) = Character.getDirectionality(c).let {
+        it == Character.DIRECTIONALITY_RIGHT_TO_LEFT || it == Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC
+    }
+
     override fun onLanguageHeld() {
         getSystemService(InputMethodManager::class.java).showInputMethodPicker()
     }
@@ -923,6 +963,8 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
             private set
 
         private const val TAP_TIMEOUT = 900L
+        /** The most the cursor moves in one slide event. */
+        private const val MAX_CURSOR_STEP = 64
         private const val PUNCTUATION = ".,?!'\"-()@/:;1"
         private val PASSWORDS = setOf(
             InputType.TYPE_TEXT_VARIATION_PASSWORD, InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD,

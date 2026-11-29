@@ -32,6 +32,8 @@ class TouchKeyboardView(context: Context) : View(context) {
         fun onLanguageHeld()
         /** A word was swiped: the finger's path ([x], [y]) over the letter keys at [keys]. */
         fun onSwipe(x: FloatArray, y: FloatArray, keys: KeyPositions)
+        /** A finger sliding on the space bar moves the cursor [by] characters, + to the right. */
+        fun onMoveCursor(by: Int)
     }
 
     enum class Shift { OFF, ONCE, LOCK }
@@ -74,6 +76,16 @@ class TouchKeyboardView(context: Context) : View(context) {
     private var held: Runnable? = null
     /** The key held long enough to do its held action; its release does nothing more. */
     private var heldDone = false
+
+    /** How far above the keys the pop-up over a pressed key may go (the suggestion bar). */
+    var roomAbove = 0
+    /** The key showing its pop-up, and what the pop-up says: the letter, or the digit once held. */
+    private var preview: Pair<Key, RectF>? = null
+    private var previewText = ""
+    private var previewHeld = false
+
+    /** The space bar is moving the cursor: where the finger last moved it from. */
+    private var cursorFrom = Float.NaN
 
     /** Whether sliding across the letters swipes a word (not in password boxes). */
     var swipeEnabled = true
@@ -156,6 +168,34 @@ class TouchKeyboardView(context: Context) : View(context) {
             trail.alpha = 170
             canvas.drawPath(path, trail)
         }
+        preview?.let { (_, rect) -> bubble(canvas, rect) }
+    }
+
+    /**
+     * The pop-up over a pressed key, as on Gboard: the key's letter, bigger, above the finger.
+     * Held, it shows the digit the key types instead, in the accent color.
+     */
+    private fun bubble(canvas: Canvas, rect: RectF) {
+        val w = maxOf(rect.width() * 1.25f, rowHeight * 0.9f)
+        val h = rowHeight * 1.15f
+        val top = maxOf(rect.top - h + rect.height() * 0.15f, -roomAbove.toFloat())
+        var left = rect.centerX() - w / 2
+        left = left.coerceIn(0f, width - w)
+        val r = RectF(left, top, left + w, top + h)
+        keyPaint.color = if (previewHeld) colors.accent else colors.key
+        keyPaint.setShadowLayer(4 * density, 0f, 1 * density, 0x40000000)
+        canvas.drawRoundRect(r, radius * 1.5f, radius * 1.5f, keyPaint)
+        keyPaint.clearShadowLayer()
+        label(canvas, RectF(r.left, r.top, r.right, r.top + h * 0.8f), previewText, if (previewHeld) colors.onAccent else colors.text, 0.62f)
+    }
+
+    private fun showPreview(hit: Pair<Key, RectF>?, text: String = "", held: Boolean = false) {
+        preview = hit
+        previewText = text
+        previewHeld = held
+        invalidate()
+        // The pop-up can reach over the suggestion bar, which is the parent's to redraw.
+        (parent as? View)?.invalidate()
     }
 
     private fun label(canvas: Canvas, rect: RectF, text: String, color: Int, size: Float, bold: Boolean = false) {
@@ -275,8 +315,14 @@ class TouchKeyboardView(context: Context) : View(context) {
                 down[id] = hit
                 downAt[id] = x to y
                 heldDone = false
+                cursorFrom = Float.NaN
                 performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                 startHold(hit.first)
+                when (hit.first.kind) {
+                    Key.Kind.LETTER -> showPreview(hit, if (shift != Shift.OFF && language.cased) hit.first.label.uppercase() else hit.first.label)
+                    Key.Kind.TEXT -> showPreview(hit, hit.first.label)
+                    else -> showPreview(null)
+                }
                 invalidate()
             }
             MotionEvent.ACTION_MOVE -> {
@@ -287,18 +333,25 @@ class TouchKeyboardView(context: Context) : View(context) {
                         addSwipePoint(event.getX(p), event.getY(p))
                         invalidate()
                     }
+                } else if (down.size == 1 && down.values.first().first.kind == Key.Kind.SPACE) {
+                    slideOnSpace(event)
                 } else if (swipeEnabled && down.size == 1) {
                     startSwipeIfMoved(event)
                 }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
+                showPreview(null)
+                // A quick slide on the space bar may end before a move is reported.
+                if (down.size == 1 && down[id]?.first?.kind == Key.Kind.SPACE) slideOnSpace(event)
                 if (id == swiping) finishSwipe() else if (swiping < 0) release(id)
                 invalidate()
             }
             MotionEvent.ACTION_CANCEL -> {
+                showPreview(null)
                 down.clear()
                 downAt.clear()
                 swiping = -1
+                cursorFrom = Float.NaN
                 stopHold()
                 invalidate()
             }
@@ -319,6 +372,7 @@ class TouchKeyboardView(context: Context) : View(context) {
         val unit = (width - gap) / 10f
         if (hypot(event.getX(p) - x0, event.getY(p) - y0) < unit * 0.8f) return
         stopHold()
+        showPreview(null)
         swiping = id
         down.clear()
         downAt.remove(id)
@@ -328,6 +382,32 @@ class TouchKeyboardView(context: Context) : View(context) {
         for (h in 0 until event.historySize) addSwipePoint(event.getHistoricalX(p, h), event.getHistoricalY(p, h))
         addSwipePoint(event.getX(p), event.getY(p))
         invalidate()
+    }
+
+    /**
+     * Sliding a finger along the space bar moves the cursor, a character for every half key, as
+     * on Gboard. A small slide is still a press.
+     */
+    private fun slideOnSpace(event: MotionEvent) {
+        val id = down.keys.first()
+        val p = event.findPointerIndex(id)
+        if (p < 0) return
+        val x = event.getX(p)
+        val step = (width - gap) / 20f
+        if (cursorFrom.isNaN()) {
+            val (x0, _) = downAt[id] ?: return
+            // Sliding at all isn't holding: the keyboard list doesn't open.
+            if (kotlin.math.abs(x - x0) > step * 0.5f) stopHold()
+            if (kotlin.math.abs(x - x0) < step * 1.5f) return
+            stopHold()
+            heldDone = true
+            cursorFrom = x0
+        }
+        val by = ((x - cursorFrom) / step).toInt()
+        if (by != 0) {
+            cursorFrom += by * step
+            listener?.onMoveCursor(by)
+        }
     }
 
     private fun addSwipePoint(x: Float, y: Float) {
@@ -370,6 +450,7 @@ class TouchKeyboardView(context: Context) : View(context) {
                 val hold = Runnable {
                     heldDone = true
                     performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                    preview?.let { showPreview(it, digit, held = true) }
                     listener?.onText(digit)
                 }
                 held = hold
