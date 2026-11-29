@@ -43,6 +43,15 @@ object Shuffle {
     /** Your own photos in the shuffle, in order. */
     fun photos(context: Context): List<File> = folder(context).listFiles()?.filter { it.isFile }?.sortedBy { it.name }.orEmpty()
 
+    /** The photo the shuffle set last, if it's still on the phone. */
+    fun current(context: Context): File? {
+        val prefs = Prefs(context)
+        val index = prefs.shuffleIndex
+        val ids = prefs.shuffleCollection?.let { name -> WallpaperActivity.collection(name) } ?: return photos(context).getOrNull(index)
+        val (w, h) = screen(context)
+        return ids.getOrNull(index)?.let { File(downloads(context), "$it-${w}x$h.jpg") }?.takeIf { it.exists() }
+    }
+
     /** Copies [uris] in as the shuffle's photos, replacing any before, and starts it. */
     fun startWithPhotos(context: Context, uris: List<Uri>, done: (Boolean) -> Unit) = io.execute {
         val dir = folder(context)

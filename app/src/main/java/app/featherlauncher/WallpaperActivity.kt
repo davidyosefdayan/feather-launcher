@@ -76,6 +76,8 @@ class WallpaperActivity : Activity() {
     private var preview: Preview? = null
     /** Which half of the light and dark pair is being chosen (null: setting a wallpaper normally). */
     private var pairTarget: Boolean? = null
+    /** The current wallpaper's pictures and words at the top of the page ([current]). */
+    private var currentBlock: LinearLayout? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -107,6 +109,12 @@ class WallpaperActivity : Activity() {
         root.post { if (scroll == null) build() }
     }
 
+    // Back from another wallpaper app, the current wallpaper may have changed.
+    override fun onResume() {
+        super.onResume()
+        fillCurrent()
+    }
+
     override fun onDestroy() {
         io.shutdownNow()
         thumbIo.shutdownNow()
@@ -136,6 +144,7 @@ class WallpaperActivity : Activity() {
         val scrollY = scroll?.scrollY ?: 0
         root.removeAllViews()
         unloaded.clear()
+        currentBlock = null
         val page = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val header = header(p)
         page.addView(header)
@@ -145,7 +154,10 @@ class WallpaperActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(0, dp(Ui.SPACE_S), 0, insets.bottom + dp(Ui.SPACE_XL))
             // Choosing one half of the pair: only pictures, not Weather or another pair.
-            if (pairTarget == null) addView(featured())
+            if (pairTarget == null) {
+                addView(current())
+                addView(featured())
+            }
             addView(sectionTitle("Collections", "Photos from Unsplash, chosen for Feather"))
             COLLECTIONS.forEach { (name, ids) -> addView(collection(name, ids)) }
             addView(sectionTitle("Colors", null))
@@ -189,6 +201,100 @@ class WallpaperActivity : Activity() {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             marginStart = dp(Ui.SPACE_S)
+        })
+    }
+
+    /**
+     * The lock and home screens as they are now, and which kind of wallpaper that is. Empty
+     * until [fillCurrent] has read them, and left out when Feather doesn't know ([CurrentWallpaper]).
+     */
+    private fun current(): View = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        visibility = View.GONE
+        setPadding(dp(Ui.SPACE_L), dp(Ui.SPACE_XS), dp(Ui.SPACE_L), dp(Ui.SPACE_XL))
+        currentBlock = this
+        fillCurrent()
+    }
+
+    private fun fillCurrent() {
+        val block = currentBlock ?: return
+        val p = palette
+        val (screenWidth, screenHeight) = targetSize()
+        val w = dp(CURRENT_WIDTH)
+        val h = w * screenHeight / screenWidth
+        if (io.isShutdown) return
+        io.execute {
+            val state = runCatching { CurrentWallpaper.read(this, w, h) }.getOrNull()
+            main.post {
+                if (currentBlock !== block) return@post
+                block.removeAllViews()
+                block.visibility = if (state == null) View.GONE else View.VISIBLE
+                if (state == null) return@post
+                val pictures = state.lock != null || state.home != null
+                if (pictures) {
+                    block.addView(screenPicture(state.lock, lock = true, h), LinearLayout.LayoutParams(w, ViewGroup.LayoutParams.WRAP_CONTENT))
+                    block.addView(screenPicture(state.home, lock = false, h), LinearLayout.LayoutParams(w, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                        marginStart = dp(Ui.SPACE_S)
+                    })
+                }
+                block.addView(LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    addView(TextView(this@WallpaperActivity).apply {
+                        text = "Current wallpaper"
+                        style(TextStyle.Caption, p.textSecondary)
+                    })
+                    addView(TextView(this@WallpaperActivity).apply {
+                        text = state.title
+                        style(TextStyle.Title, p.text)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+                        setPadding(0, dp(Ui.SPACE_XS), 0, 0)
+                    })
+                    if (state.detail != null) addView(TextView(this@WallpaperActivity).apply {
+                        text = state.detail
+                        style(TextStyle.Secondary, p.textSecondary)
+                        setPadding(0, dp(Ui.SPACE_XS), 0, 0)
+                    })
+                }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginStart = dp(if (pictures) Ui.SPACE_L else Ui.SPACE_S)
+                })
+            }
+        }
+    }
+
+    /** One screen of [current]: its wallpaper under a small clock (lock) or dock (home), and its name. */
+    private fun screenPicture(picture: Bitmap?, lock: Boolean, height: Int) = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        addView(FrameLayout(this@WallpaperActivity).apply {
+            background = Ui.rounded(this@WallpaperActivity, palette.surfaceHigh, Ui.RADIUS_M)
+            clipToOutline = true
+            if (picture != null) addView(ImageView(this@WallpaperActivity).apply {
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                setImageBitmap(picture)
+            }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            if (picture != null && lock) addView(TextClock(this@WallpaperActivity).apply {
+                format12Hour = "h:mm"
+                format24Hour = "H:mm"
+                setTextColor(0xFFFFFFFF.toInt())
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+                typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)
+                setShadowLayer(dp(4).toFloat(), 0f, 0f, 0x66000000)
+                includeFontPadding = false
+            }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
+                topMargin = height / 7
+            })
+            if (picture != null && !lock) addView(View(this@WallpaperActivity).apply {
+                background = Ui.rounded(this@WallpaperActivity, 0x33000000, 8, 0x26FFFFFF)
+            }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(16), Gravity.BOTTOM).apply {
+                setMargins(dp(6), 0, dp(6), dp(6))
+            })
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, height))
+        addView(TextView(this@WallpaperActivity).apply {
+            text = if (lock) "Lock screen" else "Home screen"
+            style(TextStyle.Caption, palette.textSecondary)
+            typeface = android.graphics.Typeface.DEFAULT
+            gravity = Gravity.CENTER
+            setPadding(0, dp(Ui.SPACE_XS + 2), 0, 0)
         })
     }
 
@@ -313,6 +419,7 @@ class WallpaperActivity : Activity() {
                 },
                 if (prefs.shuffleOn) Components.row(this@WallpaperActivity, p, R.drawable.ic_close, "Turn off Photo Shuffle",
                     color = p.danger, inset = Ui.SPACE_L) {
+                    CurrentWallpaper.keep(this@WallpaperActivity)
                     Shuffle.stop(this@WallpaperActivity)
                     overlays.dismiss()
                     build()
@@ -445,6 +552,7 @@ class WallpaperActivity : Activity() {
                     background = Ui.pressable(this@WallpaperActivity, Ui.RADIUS_PILL)
                     isFocusable = true
                     setOnClickListener {
+                        CurrentWallpaper.keep(this@WallpaperActivity)
                         DarkMode.clearPair(this@WallpaperActivity)
                         overlays.dismiss()
                         build()
@@ -652,7 +760,7 @@ class WallpaperActivity : Activity() {
      * Full screen: the picture (dragged to reposition), a mock clock and dock so it's clear how
      * the home screen will look, and the button to set it.
      */
-    private inner class Preview(title: String, source: String?) {
+    private inner class Preview(private val title: String, source: String?) {
         private val image = PanImage()
         private val loadingNote = TextView(this@WallpaperActivity).apply {
             text = "Loading…"
@@ -782,6 +890,7 @@ class WallpaperActivity : Activity() {
         private fun usePair(dark: Boolean) {
             val cropped = image.visibleArea(targetSize()) ?: return
             setButton.isEnabled = false
+            CurrentWallpaper.keep(this@WallpaperActivity)
             WeatherWallpaper.stop(this@WallpaperActivity)
             Shuffle.stop(this@WallpaperActivity)
             DarkMode.saveToPair(this@WallpaperActivity, cropped, dark) {
@@ -799,6 +908,8 @@ class WallpaperActivity : Activity() {
         private fun apply(which: Int, blurredHome: Boolean = false) {
             // A wallpaper set on its own replaces the pair (otherwise the next mode switch would
             // undo it) and the Weather wallpaper (which would replace it when the sky changes).
+            // A screen that isn't set here keeps their picture, so a copy of it is kept first.
+            CurrentWallpaper.keep(this@WallpaperActivity)
             if (which and WallpaperManager.FLAG_SYSTEM != 0) DarkMode.clearPair(this@WallpaperActivity)
             if (blurredHome) DarkMode.clearPair(this@WallpaperActivity)
             WeatherWallpaper.stop(this@WallpaperActivity)
@@ -810,7 +921,9 @@ class WallpaperActivity : Activity() {
                 val ok = runCatching {
                     val manager = WallpaperManager.getInstance(this@WallpaperActivity)
                     manager.setBitmap(cropped, null, true, which)
-                    if (blurredHome) manager.setBitmap(blurred(cropped), null, true, WallpaperManager.FLAG_SYSTEM)
+                    val soft = if (blurredHome) blurred(cropped) else null
+                    if (soft != null) manager.setBitmap(soft, null, true, WallpaperManager.FLAG_SYSTEM)
+                    CurrentWallpaper.set(this@WallpaperActivity, which, cropped, title, soft)
                 }.isSuccess
                 main.post {
                     if (ok) {
@@ -1007,6 +1120,8 @@ class WallpaperActivity : Activity() {
         /** The photo ids in the collection called [name], for [Shuffle]. */
         fun collection(name: String) = COLLECTIONS.firstOrNull { it.first == name }?.second
 
+        /** How wide each screen of the current wallpaper is drawn, in dp. */
+        private const val CURRENT_WIDTH = 84
         private const val FEATURED_WIDTH = 120
         private const val FEATURED_HEIGHT = 210
         private const val TILE_WIDTH = 112
