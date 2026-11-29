@@ -77,8 +77,7 @@ class KeyboardPage(private val s: SettingsActivity) {
         content.addView(Components.footnote(s, p, if (keypad) {
             "# changes the mode: T9, abc or 123.\n" +
                 "* changes the letters: each language, and capitals.\n" +
-                "1 types symbols and emoji.\n" +
-                "Hold a key to type it, or to run its shortcut if it has one."
+                "1 types symbols and emoji."
         } else {
             "The number keys type numbers, and you type words on the screen."
         }))
