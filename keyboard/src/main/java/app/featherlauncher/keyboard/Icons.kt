@@ -11,8 +11,12 @@ object Icons {
     /** Draws icon [res] [size] across, centered on [cx], [cy]. */
     fun draw(context: Context, canvas: Canvas, res: Int, cx: Float, cy: Float, size: Float, color: Int) {
         val d = cache.getOrPut(res) { context.getDrawable(res)!!.mutate() }
-        val half = (size / 2).toInt()
-        d.setBounds(cx.toInt() - half, cy.toInt() - half, cx.toInt() + half, cy.toInt() + half)
+        // Rounded, not cut down: cutting moves the icon up to a pixel left and up of where a
+        // circle drawn around the same center sits.
+        val side = Math.round(size)
+        val left = Math.round(cx - side / 2f)
+        val top = Math.round(cy - side / 2f)
+        d.setBounds(left, top, left + side, top + side)
         d.setTint(color)
         d.draw(canvas)
     }
