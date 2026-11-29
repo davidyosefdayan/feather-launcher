@@ -182,7 +182,7 @@ class HomeActivity : Activity(), HomeScreen.Host {
     /** The phone's light or dark mode that other apps' widgets were last made in. */
     private var shownNight = 0
 
-    /** Icons, the wallpaper dimming and the wallpaper pair, for the current light or dark mode. */
+    /** Icons and the wallpaper dimming, for the current light or dark mode. */
     /** The screen went off; the darkening comes back after the unlock (see [applyDarkMode]). */
     private var dimAfterUnlock = false
 
@@ -201,7 +201,7 @@ class HomeActivity : Activity(), HomeScreen.Host {
             dim.alpha = target
         }
         dimAfterUnlock = false
-        DarkMode.applyPair(this)
+        DarkMode.dropOldPair(this)
     }
 
     /** Re-colors everything from [palette]; called on start and whenever the color setting changes. */

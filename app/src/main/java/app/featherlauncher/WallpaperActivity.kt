@@ -41,8 +41,8 @@ import java.util.concurrent.Executors
 import kotlin.math.max
 
 /**
- * Choosing a wallpaper without leaving the launcher, laid out like iOS's gallery: Weather,
- * your own photo and a light and dark pair on top; then collections of photos picked for
+ * Choosing a wallpaper without leaving the launcher, laid out like iOS's gallery: the current
+ * wallpaper; Weather, your own photo and Photo Shuffle; then collections of photos picked for
  * Feather (from Unsplash, through Picsum: nature and abstract, no people and nothing
  * religious); then colors. Whatever is picked opens full screen under a mock clock and dock,
  * can be dragged into place, and is set for the home screen, the lock screen or both.
@@ -74,8 +74,10 @@ class WallpaperActivity : Activity() {
     private var scroll: android.widget.ScrollView? = null
     /** The preview on top of the page, if one is open. */
     private var preview: Preview? = null
-    /** Which half of the light and dark pair is being chosen (null: setting a wallpaper normally). */
-    private var pairTarget: Boolean? = null
+    /** Showing the wallpapers to choose from, not the Wallpaper page. */
+    private var choosing = false
+    /** The current wallpaper's pictures and name at the top of the Wallpaper page ([current]). */
+    private var currentBlock: LinearLayout? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -107,6 +109,12 @@ class WallpaperActivity : Activity() {
         root.post { if (scroll == null) build() }
     }
 
+    // Back from another wallpaper app, the current wallpaper may have changed.
+    override fun onResume() {
+        super.onResume()
+        fillCurrent()
+    }
+
     override fun onDestroy() {
         io.shutdownNow()
         thumbIo.shutdownNow()
@@ -117,6 +125,7 @@ class WallpaperActivity : Activity() {
         when {
             overlays.dismiss() -> Unit
             preview != null -> closePreview()
+            choosing -> showGallery(false)
             else -> finish()
         }
     }
@@ -136,26 +145,15 @@ class WallpaperActivity : Activity() {
         val scrollY = scroll?.scrollY ?: 0
         root.removeAllViews()
         unloaded.clear()
+        currentBlock = null
         val page = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val header = header(p)
         page.addView(header)
         val tint = Ui.scrollTint(header, p.surface, p.surfaceScrolled)
-        pairTarget?.let { page.addView(pairBanner(p, it)) }
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(0, dp(Ui.SPACE_S), 0, insets.bottom + dp(Ui.SPACE_XL))
-            // Choosing one half of the pair: only pictures, not Weather or another pair.
-            if (pairTarget == null) addView(featured())
-            addView(sectionTitle("Collections", "Photos from Unsplash, chosen for Feather"))
-            COLLECTIONS.forEach { (name, ids) -> addView(collection(name, ids)) }
-            addView(sectionTitle("Colors", null))
-            addView(colors())
-            if (pairTarget == null) addView(Components.group(this@WallpaperActivity, p, listOf(
-                Components.row(this@WallpaperActivity, p, R.drawable.ic_open_external, "Other wallpaper apps",
-                    subtitle = "Live wallpapers and other pickers", chevron = true, inset = Ui.SPACE_L) {
-                    runCatching { startActivity(Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), "Wallpaper")) }
-                },
-            )).apply { (layoutParams as? ViewGroup.MarginLayoutParams)?.topMargin = dp(Ui.SPACE_XL) })
+            if (choosing) gallery(this) else wallpaperPage(this)
         }
         scroll = android.widget.ScrollView(this).apply {
             isVerticalScrollBarEnabled = false
@@ -184,11 +182,161 @@ class WallpaperActivity : Activity() {
             setOnClickListener { back() }
         }, LinearLayout.LayoutParams(dp(48), dp(48)))
         addView(TextView(this@WallpaperActivity).apply {
-            text = "Wallpaper"
+            text = if (choosing) "Wallpapers" else "Wallpaper"
             style(TextStyle.Title, p.text)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             marginStart = dp(Ui.SPACE_S)
+        })
+    }
+
+    /**
+     * The Wallpaper page, for the wallpaper in use: the lock and home screens as they are now, a
+     * way to the wallpapers to choose from, and the wallpaper's settings. Choosing is a page of
+     * its own ([gallery]), as on Pixel and Samsung phones.
+     */
+    private fun wallpaperPage(content: LinearLayout) {
+        val p = palette
+        val prefs = Prefs(this)
+        fun spaced(view: View, top: Int = Ui.SPACE_M) = view.apply {
+            (layoutParams as? ViewGroup.MarginLayoutParams)?.topMargin = dp(top)
+        }
+        content.addView(current())
+        content.addView(spaced(Components.group(this, p, listOf(
+            Components.row(this, p, R.drawable.ic_wallpaper, "Change wallpaper", chevron = true, inset = Ui.SPACE_L) { showGallery(true) },
+        )), Ui.SPACE_L))
+        if (prefs.shuffleOn) {
+            content.addView(sectionTitle("Photo Shuffle", null))
+            content.addView(Components.group(this, p, listOf(
+                Components.row(this, p, R.drawable.ic_photo, "Photos", subtitle = prefs.shuffleCollection ?: "Your photos",
+                    chevron = true, inset = Ui.SPACE_L) { shuffleSheet() },
+                Components.row(this, p, R.drawable.ic_time, "Shuffle frequency", subtitle = prefs.shuffleEvery.label,
+                    chevron = true, inset = Ui.SPACE_L) {
+                    val options = Shuffle.Every.entries
+                    Components.choiceSheet(this, p, overlays, "Shuffle frequency", options.map { it.label to null },
+                        options.indexOf(prefs.shuffleEvery)) {
+                        prefs.shuffleEvery = options[it]
+                        build()
+                    }
+                },
+                Components.row(this, p, R.drawable.ic_close, "Turn off Photo Shuffle", color = p.danger, inset = Ui.SPACE_L) {
+                    CurrentWallpaper.keep(this)
+                    Shuffle.stop(this)
+                    build()
+                },
+            )))
+        }
+        content.addView(spaced(Components.group(this, p, listOf(
+            Components.toggleRow(this, p, R.drawable.ic_moon, "Dim wallpaper when dark mode is on", prefs.dimWallpaper) {
+                prefs.dimWallpaper = it
+            },
+        )), if (prefs.shuffleOn) Ui.SPACE_XL else Ui.SPACE_M))
+    }
+
+    /** The wallpapers to choose from: Weather, your photo, Photo Shuffle, collections and colors. */
+    private fun gallery(content: LinearLayout) {
+        val p = palette
+        content.addView(featured())
+        content.addView(sectionTitle("Collections", "Photos from Unsplash, chosen for Feather"))
+        COLLECTIONS.forEach { (name, ids) -> content.addView(collection(name, ids)) }
+        content.addView(sectionTitle("Colors", null))
+        content.addView(colors())
+        content.addView(Components.group(this, p, listOf(
+            Components.row(this, p, R.drawable.ic_open_external, "Other wallpaper apps",
+                subtitle = "Includes live wallpapers", chevron = true, inset = Ui.SPACE_L) {
+                runCatching { startActivity(Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), "Wallpaper")) }
+            },
+        )).apply { (layoutParams as? ViewGroup.MarginLayoutParams)?.topMargin = dp(Ui.SPACE_XL) })
+    }
+
+    /** Opens the wallpapers to choose from, or goes back to the Wallpaper page; each starts at its top. */
+    private fun showGallery(show: Boolean) {
+        choosing = show
+        scroll?.scrollTo(0, 0)
+        build()
+    }
+
+    /**
+     * The lock and home screens as they are now, side by side, with the wallpaper's name. Empty
+     * until [fillCurrent] has read them, and left out when Feather doesn't know ([CurrentWallpaper]).
+     */
+    private fun current(): View = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        gravity = Gravity.CENTER_HORIZONTAL
+        visibility = View.GONE
+        setPadding(0, dp(Ui.SPACE_S), 0, 0)
+        currentBlock = this
+        fillCurrent()
+    }
+
+    private fun fillCurrent() {
+        val block = currentBlock ?: return
+        val p = palette
+        val (screenWidth, screenHeight) = targetSize()
+        val w = dp(CURRENT_WIDTH)
+        val h = w * screenHeight / screenWidth
+        if (io.isShutdown) return
+        io.execute {
+            val state = runCatching { CurrentWallpaper.read(this, w, h) }.getOrNull()
+            main.post {
+                if (currentBlock !== block) return@post
+                block.removeAllViews()
+                val pictures = state != null && (state.lock != null || state.home != null)
+                block.visibility = if (pictures) View.VISIBLE else View.GONE
+                if (state == null || !pictures) return@post
+                block.addView(LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_HORIZONTAL
+                    addView(screenPicture(state.lock, lock = true, h), LinearLayout.LayoutParams(w, ViewGroup.LayoutParams.WRAP_CONTENT))
+                    addView(screenPicture(state.home, lock = false, h), LinearLayout.LayoutParams(w, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                        marginStart = dp(Ui.SPACE_L)
+                    })
+                })
+                if (state.title != null) block.addView(TextView(this).apply {
+                    text = state.title
+                    style(TextStyle.Body, p.text)
+                    gravity = Gravity.CENTER
+                    setPadding(dp(Ui.SPACE_XL), dp(Ui.SPACE_M), dp(Ui.SPACE_XL), 0)
+                })
+            }
+        }
+    }
+
+    /** One screen of [current]: its wallpaper under a clock (lock) or dock (home), and its name. */
+    private fun screenPicture(picture: Bitmap?, lock: Boolean, height: Int) = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        // The clock and dock are drawn to the picture's size, as on the phone's own screens.
+        val k = CURRENT_WIDTH / 72f
+        addView(FrameLayout(this@WallpaperActivity).apply {
+            background = Ui.rounded(this@WallpaperActivity, palette.surfaceHigh, Ui.RADIUS_L)
+            clipToOutline = true
+            if (picture != null) addView(ImageView(this@WallpaperActivity).apply {
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                setImageBitmap(picture)
+            }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            if (picture != null && lock) addView(TextClock(this@WallpaperActivity).apply {
+                format12Hour = "h:mm"
+                format24Hour = "H:mm"
+                setTextColor(0xFFFFFFFF.toInt())
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f * k)
+                typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)
+                setShadowLayer(dp(4) * k, 0f, 0f, 0x66000000)
+                includeFontPadding = false
+            }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
+                topMargin = height / 7
+            })
+            if (picture != null && !lock) addView(View(this@WallpaperActivity).apply {
+                background = Ui.rounded(this@WallpaperActivity, 0x33000000, (8 * k).toInt(), 0x26FFFFFF)
+            }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (dp(16) * k).toInt(), Gravity.BOTTOM).apply {
+                val m = (dp(6) * k).toInt()
+                setMargins(m, 0, m, m)
+            })
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, height))
+        addView(TextView(this@WallpaperActivity).apply {
+            text = if (lock) "Lock screen" else "Home screen"
+            style(TextStyle.Secondary, palette.textSecondary)
+            gravity = Gravity.CENTER
+            setPadding(0, dp(Ui.SPACE_S), 0, 0)
         })
     }
 
@@ -205,7 +353,7 @@ class WallpaperActivity : Activity() {
     /** A card's name under it, with a quieter line under that. */
     private fun captioned(card: View, title: String, subtitle: String) = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        addView(card, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(FEATURED_HEIGHT)))
+        addView(card, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, tall(FEATURED_WIDTH)))
         addView(TextView(this@WallpaperActivity).apply {
             text = title
             style(TextStyle.Label, palette.text)
@@ -226,7 +374,7 @@ class WallpaperActivity : Activity() {
         scaleType = ImageView.ScaleType.CENTER
     }
 
-    /** Weather, your own photo, and the light and dark pair, side by side on top. */
+    /** Weather, your own photo and Photo Shuffle, side by side on top. */
     private fun featured(): View = HorizontalScrollView(this).apply {
         isHorizontalScrollBarEnabled = false
         clipToPadding = false
@@ -239,12 +387,11 @@ class WallpaperActivity : Activity() {
         orientation = LinearLayout.HORIZONTAL
         val on = Prefs(this@WallpaperActivity).weatherWallpaper
         listOf(
-            captioned(weatherCard(), "Weather", if (on) "In use" else "Updates both screens"),
+            captioned(weatherCard(), "Weather", if (on) "In use" else "Home and lock screens"),
             captioned(card("Your photo") { pickPhoto() }.apply {
                 addView(centeredIcon(R.drawable.ic_photo), FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
             }, "Your photo", "From the phone"),
-            captioned(shuffleCard(), "Photo Shuffle", if (Prefs(this@WallpaperActivity).shuffleOn) "In use" else "Rotates photos automatically"),
-            captioned(pairPreview(), "Light & dark", if (DarkMode.hasPair(this@WallpaperActivity)) "In use" else "Switches with dark mode"),
+            captioned(shuffleCard(), "Photo Shuffle", if (Prefs(this@WallpaperActivity).shuffleOn) "In use" else "Changes photos automatically"),
         ).forEachIndexed { i, v ->
             addView(v, LinearLayout.LayoutParams(dp(FEATURED_WIDTH), ViewGroup.LayoutParams.WRAP_CONTENT).apply { if (i > 0) marginStart = dp(Ui.SPACE_M) })
         }
@@ -259,19 +406,33 @@ class WallpaperActivity : Activity() {
         Thread {
             val place = ClockInfo(this).place()
             val sky = place?.let { Weather.at(it) {} }?.sky ?: Sky.PARTLY
-            val bitmap = WeatherScene.draw(dp(FEATURED_WIDTH), dp(FEATURED_HEIGHT), sky, WeatherWallpaper.timeOfDay(place))
+            val bitmap = WeatherScene.draw(dp(FEATURED_WIDTH), tall(FEATURED_WIDTH), sky, WeatherWallpaper.timeOfDay(place))
             main.post { picture.setImageBitmap(bitmap) }
         }.start()
-        return card("Weather wallpaper") {
+        return card("Weather wallpaper") { weatherPreview() }.apply { addView(picture, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)) }
+    }
+
+    /**
+     * Weather full screen, as it looks now, before it's set, like every other wallpaper. It
+     * can't be moved or zoomed: Feather draws it to fit, and it goes on both screens.
+     */
+    private fun weatherPreview() {
+        val (w, h) = targetSize()
+        loadInto("Weather", null, onSet = { done ->
             WeatherWallpaper.start(this) { ok ->
                 if (ok) {
                     startActivity(Intent(this, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                     finish()
                 } else {
+                    done()
                     Toast.makeText(this, "Couldn't set the wallpaper", Toast.LENGTH_SHORT).show()
                 }
             }
-        }.apply { addView(picture, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)) }
+        }) {
+            val place = ClockInfo(this).place()
+            val sky = place?.let { Weather.at(it) {} }?.sky ?: Sky.PARTLY
+            WeatherScene.draw(w, h, sky, WeatherWallpaper.timeOfDay(place))
+        }
     }
 
     /** Photo Shuffle: a fan of the photos it would use. Opens its sheet. */
@@ -287,7 +448,7 @@ class WallpaperActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(0, 0, 0, dp(Ui.SPACE_L))
             addView(TextView(this@WallpaperActivity).apply {
-                text = "Rotate your chosen photos or a collection on both the home and lock screens. Scheduled changes apply when the screen turns on or you return home. This replaces Weather wallpaper and removes any saved light and dark wallpaper pair."
+                text = "Rotate your chosen photos or a collection on both the home and lock screens. Scheduled changes apply when the screen turns on or you return home. This replaces Weather wallpaper."
                 style(TextStyle.Secondary, p.textSecondary)
                 setPadding(dp(Ui.SPACE_XL), 0, dp(Ui.SPACE_XL), dp(Ui.SPACE_L))
             })
@@ -305,18 +466,12 @@ class WallpaperActivity : Activity() {
             }
             addView(Components.group(this@WallpaperActivity, p, sources))
             addView(Components.group(this@WallpaperActivity, p, listOfNotNull(
-                Components.row(this@WallpaperActivity, p, R.drawable.ic_time, "Change frequency", subtitle = prefs.shuffleEvery.label,
+                Components.row(this@WallpaperActivity, p, R.drawable.ic_time, "Shuffle frequency", subtitle = prefs.shuffleEvery.label,
                     chevron = true, inset = Ui.SPACE_L) {
                     val options = Shuffle.Every.entries
-                    Components.choiceSheet(this@WallpaperActivity, p, overlays, "Change frequency", options.map { it.label to null },
+                    Components.choiceSheet(this@WallpaperActivity, p, overlays, "Shuffle frequency", options.map { it.label to null },
                         options.indexOf(prefs.shuffleEvery)) { prefs.shuffleEvery = options[it] }
                 },
-                if (prefs.shuffleOn) Components.row(this@WallpaperActivity, p, R.drawable.ic_close, "Turn off Photo Shuffle",
-                    color = p.danger, inset = Ui.SPACE_L) {
-                    Shuffle.stop(this@WallpaperActivity)
-                    overlays.dismiss()
-                    build()
-                } else null,
             )).apply { (layoutParams as? ViewGroup.MarginLayoutParams)?.topMargin = dp(Ui.SPACE_M) })
         }
         // Taller than a small screen: it scrolls.
@@ -333,156 +488,6 @@ class WallpaperActivity : Activity() {
             finish()
         } else {
             Toast.makeText(this, "Couldn't start Photo Shuffle. Try again.", Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    /** The pair's two pictures, half and half, or an invitation to choose them. Opens the pair's sheet. */
-    private fun pairPreview(): View = card("Light and dark wallpapers") {
-        val column = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(0, 0, 0, dp(Ui.SPACE_L))
-            addView(TextView(this@WallpaperActivity).apply {
-                text = "One for light mode and one for dark mode. The wallpaper changes when dark mode turns on or off."
-                style(TextStyle.Secondary, palette.textSecondary)
-                setPadding(dp(Ui.SPACE_XL), 0, dp(Ui.SPACE_XL), dp(Ui.SPACE_L))
-            })
-            addView(pairCard())
-        }
-        overlays.showSheet("Light and dark", column)
-    }.apply {
-        val halves = listOf(false, true).map { DarkMode.pairFile(this@WallpaperActivity, it) }
-        if (halves.none { it.exists() }) {
-            addView(centeredIcon(R.drawable.ic_moon), FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-            return@apply
-        }
-        addView(LinearLayout(this@WallpaperActivity).apply {
-            orientation = LinearLayout.HORIZONTAL
-            halves.forEach { file ->
-                addView(ImageView(this@WallpaperActivity).apply {
-                    scaleType = ImageView.ScaleType.CENTER_CROP
-                    if (file.exists()) io.execute {
-                        val b = BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = 8 })
-                        main.post { setImageBitmap(b) }
-                    }
-                }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
-            }
-        }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-    }
-
-    /** The two halves of the pair, side by side: each shows its picture, or asks to choose one. */
-    private fun pairCard(): View {
-        val p = palette
-        return LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(dp(Ui.SPACE_L), 0, dp(Ui.SPACE_L), 0)
-            listOf(false, true).forEach { dark ->
-                addView(LinearLayout(this@WallpaperActivity).apply {
-                    orientation = LinearLayout.VERTICAL
-                    val file = DarkMode.pairFile(this@WallpaperActivity, dark)
-                    addView(FrameLayout(this@WallpaperActivity).apply {
-                        background = Ui.rounded(this@WallpaperActivity, p.surfaceHigh, Ui.RADIUS_M)
-                        clipToOutline = true
-                        foreground = Ui.pressable(this@WallpaperActivity, Ui.RADIUS_M)
-                        isFocusable = true
-                        contentDescription = if (dark) "Dark mode wallpaper" else "Light mode wallpaper"
-                        if (file.exists()) {
-                            addView(ImageView(this@WallpaperActivity).apply {
-                                scaleType = ImageView.ScaleType.CENTER_CROP
-                                io.execute {
-                                    val b = BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = 4 })
-                                    main.post { setImageBitmap(b) }
-                                }
-                            }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-                        } else {
-                            addView(LinearLayout(this@WallpaperActivity).apply {
-                                orientation = LinearLayout.VERTICAL
-                                gravity = Gravity.CENTER
-                                addView(ImageView(this@WallpaperActivity).apply {
-                                    setImageResource(R.drawable.ic_add)
-                                    imageTintList = ColorStateList.valueOf(p.textSecondary)
-                                }, LinearLayout.LayoutParams(dp(24), dp(24)))
-                                addView(TextView(this@WallpaperActivity).apply {
-                                    text = "Choose"
-                                    style(TextStyle.Secondary, p.textSecondary)
-                                    gravity = Gravity.CENTER
-                                    setPadding(0, dp(Ui.SPACE_XS), 0, 0)
-                                })
-                            }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-                        }
-                        setOnClickListener {
-                            overlays.dismiss()
-                            pairTarget = dark
-                            build()
-                        }
-                    }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(150)))
-                    addView(LinearLayout(this@WallpaperActivity).apply {
-                        orientation = LinearLayout.HORIZONTAL
-                        gravity = Gravity.CENTER
-                        setPadding(0, dp(Ui.SPACE_S), 0, 0)
-                        addView(ImageView(this@WallpaperActivity).apply {
-                            setImageResource(if (dark) R.drawable.ic_moon else R.drawable.ic_sunrise)
-                            imageTintList = ColorStateList.valueOf(p.textSecondary)
-                        }, LinearLayout.LayoutParams(dp(16), dp(16)).apply { marginEnd = dp(Ui.SPACE_XS + 2) })
-                        addView(TextView(this@WallpaperActivity).apply {
-                            text = if (dark) "Dark mode" else "Light mode"
-                            style(TextStyle.Secondary, p.textSecondary)
-                        })
-                    })
-                }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    if (!dark) marginEnd = dp(Ui.SPACE_S)
-                })
-            }
-        }.let { card ->
-            if (!DarkMode.hasPair(this) && !DarkMode.pairFile(this, false).exists() && !DarkMode.pairFile(this, true).exists()) return card
-            LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                addView(card)
-                addView(TextView(this@WallpaperActivity).apply {
-                    text = if (DarkMode.hasPair(this@WallpaperActivity)) "Remove wallpaper pair" else "Clear selected wallpaper"
-                    style(TextStyle.Label, p.accent)
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-                    setPadding(dp(Ui.SPACE_XL), dp(Ui.SPACE_M), dp(Ui.SPACE_XL), 0)
-                    background = Ui.pressable(this@WallpaperActivity, Ui.RADIUS_PILL)
-                    isFocusable = true
-                    setOnClickListener {
-                        DarkMode.clearPair(this@WallpaperActivity)
-                        overlays.dismiss()
-                        build()
-                    }
-                })
-            }
-        }
-    }
-
-    /** While choosing one half of the pair: which one, and a way to stop. */
-    private fun pairBanner(p: Palette, dark: Boolean) = LinearLayout(this).apply {
-        orientation = LinearLayout.HORIZONTAL
-        gravity = Gravity.CENTER_VERTICAL
-        setPadding(dp(Ui.SPACE_L), 0, dp(Ui.SPACE_XS), 0)
-        background = Ui.rounded(this@WallpaperActivity, p.accentSurface, Ui.RADIUS_M)
-        addView(ImageView(this@WallpaperActivity).apply {
-            setImageResource(if (dark) R.drawable.ic_moon else R.drawable.ic_sunrise)
-            imageTintList = ColorStateList.valueOf(p.text)
-        }, LinearLayout.LayoutParams(dp(20), dp(20)))
-        addView(TextView(this@WallpaperActivity).apply {
-            text = "Pick the ${if (dark) "dark" else "light"} mode wallpaper"
-            style(TextStyle.Label, p.text)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(Ui.SPACE_M) })
-        addView(ImageView(this@WallpaperActivity).apply {
-            setImageResource(R.drawable.ic_close)
-            imageTintList = ColorStateList.valueOf(p.textSecondary)
-            scaleType = ImageView.ScaleType.CENTER
-            background = Ui.pressable(this@WallpaperActivity, Ui.RADIUS_PILL)
-            isFocusable = true
-            contentDescription = "Stop choosing"
-            setOnClickListener {
-                pairTarget = null
-                build()
-            }
-        }, LinearLayout.LayoutParams(dp(44), dp(44)))
-        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)).apply {
-            setMargins(dp(Ui.SPACE_L), 0, dp(Ui.SPACE_L), dp(Ui.SPACE_S))
         }
     }
 
@@ -519,7 +524,7 @@ class WallpaperActivity : Activity() {
                 isFocusable = true
                 contentDescription = name
                 // Just big enough for the tile, so each is a few kilobytes.
-                val url = "https://picsum.photos/id/$id/${dp(TILE_WIDTH)}/${dp(TILE_HEIGHT)}"
+                val url = "https://picsum.photos/id/$id/${dp(TILE_WIDTH)}/${tall(TILE_WIDTH)}"
                 setTag(R.id.wallpaper_thumb, id)
                 thumbs.get(url)?.let(::setImageBitmap) ?: unloaded.add(this to url)
                 setOnClickListener { openPhoto(id, name) }
@@ -535,7 +540,7 @@ class WallpaperActivity : Activity() {
         addView(LinearLayout(this@WallpaperActivity).apply {
             orientation = LinearLayout.HORIZONTAL
             tiles.forEachIndexed { i, tile ->
-                addView(tile, LinearLayout.LayoutParams(dp(TILE_WIDTH), dp(TILE_HEIGHT)).apply { if (i > 0) marginStart = dp(Ui.SPACE_S) })
+                addView(tile, LinearLayout.LayoutParams(dp(TILE_WIDTH), tall(TILE_WIDTH)).apply { if (i > 0) marginStart = dp(Ui.SPACE_S) })
             }
         })
     }
@@ -548,7 +553,7 @@ class WallpaperActivity : Activity() {
             foreground = Ui.pressable(this@WallpaperActivity, Ui.RADIUS_M)
             isFocusable = true
             contentDescription = name
-            setImageBitmap(colorPicture(dp(TILE_WIDTH), dp(TILE_HEIGHT), stops))
+            setImageBitmap(colorPicture(dp(TILE_WIDTH), tall(TILE_WIDTH), stops))
             setOnClickListener {
                 val (w, h) = targetSize()
                 openPreview(colorPicture(w, h, stops), name, null)
@@ -617,8 +622,9 @@ class WallpaperActivity : Activity() {
     }
 
     /** Shows the preview right away with a loading note, then the picture once [load] returns it. */
-    private fun loadInto(title: String, source: String?, load: () -> Bitmap?) {
-        val p = Preview(title, source)
+    /** [onSet] replaces choosing the screens, for a wallpaper that always goes on both; it's given a way to undo the "Setting…". */
+    private fun loadInto(title: String, source: String?, onSet: ((done: () -> Unit) -> Unit)? = null, load: () -> Bitmap?) {
+        val p = Preview(title, source, onSet)
         preview = p
         root.addView(p.view)
         io.execute {
@@ -627,7 +633,7 @@ class WallpaperActivity : Activity() {
                 if (preview !== p) return@post
                 if (bitmap == null) {
                     closePreview()
-                    Toast.makeText(this, "Couldn't open that picture", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, "Couldn't load the photo", Toast.LENGTH_SHORT).show()
                 } else {
                     p.show(bitmap)
                 }
@@ -652,7 +658,7 @@ class WallpaperActivity : Activity() {
      * Full screen: the picture (dragged to reposition), a mock clock and dock so it's clear how
      * the home screen will look, and the button to set it.
      */
-    private inner class Preview(title: String, source: String?) {
+    private inner class Preview(private val title: String, source: String?, private val onSet: ((done: () -> Unit) -> Unit)? = null) {
         private val image = PanImage()
         private val loadingNote = TextView(this@WallpaperActivity).apply {
             text = "Loading…"
@@ -660,7 +666,7 @@ class WallpaperActivity : Activity() {
             gravity = Gravity.CENTER
         }
         private val hint = TextView(this@WallpaperActivity).apply {
-            text = "Drag to position the wallpaper"
+            text = "Pinch to zoom, drag to move"
             style(TextStyle.Label, 0xFFFFFFFF.toInt())
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             gravity = Gravity.CENTER
@@ -668,14 +674,15 @@ class WallpaperActivity : Activity() {
             background = Ui.rounded(this@WallpaperActivity, 0x66000000, Ui.RADIUS_PILL)
             visibility = View.GONE
         }
-        /** Set while choosing one half of the light and dark pair. */
-        private val forPair = pairTarget
-        private val setButton = Components.pillButton(this@WallpaperActivity,
-            when (forPair) {
-                true -> "Use for dark mode"
-                false -> "Use for light mode"
-                null -> "Set wallpaper"
-            }, 0xFFFFFFFF.toInt(), 0xFF1B1C1F.toInt()) { if (forPair != null) usePair(forPair) else chooseWhere() }
+        private val setButton: TextView = Components.pillButton(this@WallpaperActivity, "Set wallpaper", 0xFFFFFFFF.toInt(), 0xFF1B1C1F.toInt()) {
+            val set = onSet ?: return@pillButton chooseWhere()
+            setButton.isEnabled = false
+            setButton.text = "Setting…"
+            set {
+                setButton.text = "Set wallpaper"
+                setButton.isEnabled = true
+            }
+        }
 
         val view: View = FrameLayout(this@WallpaperActivity).apply {
             setBackgroundColor(0xFF000000.toInt())
@@ -758,49 +765,117 @@ class WallpaperActivity : Activity() {
         fun show(bitmap: Bitmap) {
             loadingNote.visibility = View.GONE
             image.setPicture(bitmap)
-            if (image.canMove) hint.visibility = View.VISIBLE
+            // A picture drawn to fit the screen has nothing to move or zoom.
+            image.fixed = onSet != null
+            hint.visibility = if (onSet != null) View.GONE else View.VISIBLE
             image.onMoved = { hint.animate().alpha(0f).setDuration(200).start() }
             setButton.isEnabled = true
             setButton.alpha = 1f
             setButton.requestFocus()
         }
 
+        /**
+         * Which screens get the picture: the lock and home screens side by side, each with a
+         * tick (both to begin with), and a switch that blurs it on the home screen. Setting one
+         * screen at a time gives each its own picture.
+         */
         private fun chooseWhere() {
-            // Choosing the home and lock screens one at a time gives each its own picture.
-            val options = listOf("Home and lock screen", "Lock screen and blurred home screen", "Home screen only", "Lock screen only")
-            Components.choiceSheet(this@WallpaperActivity, palette, overlays, "Set wallpaper for", options.map { it to null }, -1) { i ->
-                when (i) {
-                    0 -> apply(WallpaperManager.FLAG_SYSTEM or WallpaperManager.FLAG_LOCK)
-                    1 -> apply(WallpaperManager.FLAG_LOCK, blurredHome = true)
-                    2 -> apply(WallpaperManager.FLAG_SYSTEM)
-                    else -> apply(WallpaperManager.FLAG_LOCK)
-                }
+            val p = palette
+            val ctx = this@WallpaperActivity
+            val (screenWidth, screenHeight) = targetSize()
+            val w = dp(WHERE_WIDTH)
+            val h = w * screenHeight / screenWidth
+            val sharp = image.visibleArea(w to h) ?: return
+            val soft by lazy { blurred(sharp) }
+            var lock = true
+            var home = true
+            var blur = false
+            val pictures = ArrayList<ImageView>()
+            val ticks = ArrayList<ImageView>()
+            fun screen(isLock: Boolean, onToggle: () -> Unit) = LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+                setPadding(dp(Ui.SPACE_S), dp(Ui.SPACE_S), dp(Ui.SPACE_S), dp(Ui.SPACE_S))
+                foreground = Ui.pressable(ctx, Ui.RADIUS_M)
+                isFocusable = true
+                contentDescription = if (isLock) "Lock screen" else "Home screen"
+                addView(ImageView(ctx).apply {
+                    scaleType = ImageView.ScaleType.CENTER_CROP
+                    background = Ui.rounded(ctx, p.surfaceHigh, Ui.RADIUS_M)
+                    clipToOutline = true
+                    setImageBitmap(sharp)
+                    pictures += this
+                }, LinearLayout.LayoutParams(w, h))
+                addView(LinearLayout(ctx).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(0, dp(Ui.SPACE_S), 0, 0)
+                    addView(Components.checkBox(ctx, p, true).also { ticks += it }, LinearLayout.LayoutParams(dp(22), dp(22)))
+                    addView(TextView(ctx).apply {
+                        text = if (isLock) "Lock screen" else "Home screen"
+                        style(TextStyle.Secondary, p.text)
+                        maxLines = 1
+                        setPadding(dp(Ui.SPACE_S), 0, 0, 0)
+                    })
+                }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+                setOnClickListener { onToggle() }
             }
+            lateinit var blurRow: View
+            lateinit var button: View
+            fun show() {
+                pictures[0].alpha = if (lock) 1f else 0.35f
+                pictures[1].alpha = if (home) 1f else 0.35f
+                pictures[1].setImageBitmap(if (blur && home) soft else sharp)
+                ticks[0].isSelected = lock
+                ticks[1].isSelected = home
+                blurRow.isEnabled = home
+                blurRow.isFocusable = home
+                blurRow.alpha = if (home) 1f else 0.4f
+                button.isEnabled = lock || home
+                button.isFocusable = lock || home
+                button.alpha = if (lock || home) 1f else 0.4f
+            }
+            blurRow = Components.toggleRow(ctx, p, R.drawable.ic_drop, "Blur the home screen", false) {
+                blur = it
+                show()
+            }
+            button = Components.pillButton(ctx, "Set wallpaper", p.accent, p.onAccent) {
+                overlays.dismiss()
+                apply(lock, home, blur)
+            }
+            val column = LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(0, 0, 0, dp(Ui.SPACE_L))
+                addView(LinearLayout(ctx).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_HORIZONTAL
+                    addView(screen(true) { lock = !lock; show() })
+                    addView(screen(false) { home = !home; show() }, LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(Ui.SPACE_S) })
+                })
+                addView(Components.group(ctx, p, listOf(blurRow)).apply {
+                    (layoutParams as? ViewGroup.MarginLayoutParams)?.topMargin = dp(Ui.SPACE_M)
+                })
+                addView(button, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)).apply {
+                    setMargins(dp(Ui.SPACE_L), dp(Ui.SPACE_L), dp(Ui.SPACE_L), 0)
+                })
+            }
+            show()
+            overlays.showSheet("Set wallpaper", column)
+            button.requestFocus()
         }
 
-        /** Keeps the picture as one half of the pair, and back to the page to choose the other. */
-        private fun usePair(dark: Boolean) {
-            val cropped = image.visibleArea(targetSize()) ?: return
-            setButton.isEnabled = false
-            WeatherWallpaper.stop(this@WallpaperActivity)
-            Shuffle.stop(this@WallpaperActivity)
-            DarkMode.saveToPair(this@WallpaperActivity, cropped, dark) {
-                pairTarget = null
-                preview = null
-                build()
-                Toast.makeText(this@WallpaperActivity,
-                    if (DarkMode.hasPair(this@WallpaperActivity)) "Light and dark wallpapers set" else "Now pick the ${if (dark) "light" else "dark"} one",
-                    Toast.LENGTH_SHORT).show()
-            }
-        }
-
-        /** Crops what's on screen to the wallpaper's size and sets it, then goes home to show it. */
-        /** Sets the picture for [which] screens; with [blurredHome], a soft blur of it on the home screen too, as iOS does. */
-        private fun apply(which: Int, blurredHome: Boolean = false) {
-            // A wallpaper set on its own replaces the pair (otherwise the next mode switch would
-            // undo it) and the Weather wallpaper (which would replace it when the sky changes).
-            if (which and WallpaperManager.FLAG_SYSTEM != 0) DarkMode.clearPair(this@WallpaperActivity)
-            if (blurredHome) DarkMode.clearPair(this@WallpaperActivity)
+        /**
+         * Crops what's on screen to the wallpaper's size and sets it on the [lock] and [home]
+         * screens, then goes home to show it. With [blur], the home screen gets a soft blur of it.
+         */
+        private fun apply(lock: Boolean, home: Boolean, blur: Boolean) {
+            // The screens that get the picture as it is.
+            val which = (if (lock) WallpaperManager.FLAG_LOCK else 0) or (if (home && !blur) WallpaperManager.FLAG_SYSTEM else 0)
+            // A wallpaper set here replaces Weather (which would replace it when the sky changes)
+            // and Photo Shuffle. A screen that isn't set here keeps their picture, so a copy of
+            // it is kept first.
+            CurrentWallpaper.keep(this@WallpaperActivity)
             WeatherWallpaper.stop(this@WallpaperActivity)
             Shuffle.stop(this@WallpaperActivity)
             val cropped = image.visibleArea(targetSize()) ?: return
@@ -809,8 +884,10 @@ class WallpaperActivity : Activity() {
             io.execute {
                 val ok = runCatching {
                     val manager = WallpaperManager.getInstance(this@WallpaperActivity)
-                    manager.setBitmap(cropped, null, true, which)
-                    if (blurredHome) manager.setBitmap(blurred(cropped), null, true, WallpaperManager.FLAG_SYSTEM)
+                    if (which != 0) manager.setBitmap(cropped, null, true, which)
+                    val soft = if (home && blur) blurred(cropped) else null
+                    if (soft != null) manager.setBitmap(soft, null, true, WallpaperManager.FLAG_SYSTEM)
+                    CurrentWallpaper.set(this@WallpaperActivity, which, cropped, title, soft)
                 }.isSuccess
                 main.post {
                     if (ok) {
@@ -826,20 +903,25 @@ class WallpaperActivity : Activity() {
         }
     }
 
-    /** A picture that fills the screen and can be dragged to choose which part shows. */
+    /** A picture that fills the screen; it can be pinched bigger and dragged to choose which part shows. */
     private inner class PanImage : View(this@WallpaperActivity), OwnsDrag {
         private var bitmap: Bitmap? = null
+        /** Shown as it is, not moved or zoomed. */
+        var fixed = false
         private val matrix = Matrix()
+        /** The smallest the picture goes: just covering the screen. */
+        private var cover = 1f
         private var scale = 1f
+        /** A second finger came or went: the next move only notes where the finger is, so the picture doesn't jump. */
+        private var regrab = false
+        /** How far apart two fingers were at the last move, 0 when that's to be measured afresh. */
+        private var span = 0f
         private var dx = 0f
         private var dy = 0f
         private var lastX = 0f
         private var lastY = 0f
         private val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
         var onMoved: (() -> Unit)? = null
-
-        /** Whether the picture is bigger than the screen in some direction, so dragging does something. */
-        val canMove: Boolean get() = bitmap?.let { it.width * scale > width + 1 || it.height * scale > height + 1 } ?: false
 
         init {
             isFocusable = false
@@ -857,9 +939,16 @@ class WallpaperActivity : Activity() {
         private fun fit() {
             val b = bitmap ?: return
             if (width == 0) return
-            scale = max(width / b.width.toFloat(), height / b.height.toFloat())
+            cover = max(width / b.width.toFloat(), height / b.height.toFloat())
+            scale = cover
             dx = (width - b.width * scale) / 2
             dy = (height - b.height * scale) / 2
+        }
+
+        /** Moves only as far as the picture still covers the whole screen. */
+        private fun keepCovering(b: Bitmap) {
+            dx = dx.coerceIn(width - b.width * scale, 0f)
+            dy = dy.coerceIn(height - b.height * scale, 0f)
         }
 
         override fun onDraw(canvas: Canvas) {
@@ -871,20 +960,48 @@ class WallpaperActivity : Activity() {
 
         @android.annotation.SuppressLint("ClickableViewAccessibility")
         override fun onTouchEvent(event: MotionEvent): Boolean {
+            if (fixed) return false
             val b = bitmap ?: return false
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     lastX = event.x
                     lastY = event.y
+                    regrab = false
+                    span = 0f
                 }
-                MotionEvent.ACTION_MOVE -> {
-                    // Moves only as far as the picture still covers the whole screen.
-                    dx = (dx + event.x - lastX).coerceIn(width - b.width * scale, 0f)
-                    dy = (dy + event.y - lastY).coerceIn(height - b.height * scale, 0f)
+                MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_POINTER_UP -> {
+                    regrab = true
+                    span = 0f
+                }
+                MotionEvent.ACTION_MOVE -> if (event.pointerCount >= 2) {
+                    // Two fingers: bigger or smaller as they spread or close, and along with the point between them.
+                    val midX = (event.getX(0) + event.getX(1)) / 2
+                    val midY = (event.getY(0) + event.getY(1)) / 2
+                    val now = kotlin.math.hypot(event.getX(0) - event.getX(1), event.getY(0) - event.getY(1))
+                    if (span > 0f && now > 0f) {
+                        val next = (scale * now / span).coerceIn(cover, cover * MAX_ZOOM)
+                        val change = next / scale
+                        dx = midX - (lastX - dx) * change
+                        dy = midY - (lastY - dy) * change
+                        scale = next
+                        keepCovering(b)
+                        invalidate()
+                        onMoved?.invoke()
+                    }
+                    span = now
+                    lastX = midX
+                    lastY = midY
+                } else {
+                    if (!regrab) {
+                        dx += event.x - lastX
+                        dy += event.y - lastY
+                        keepCovering(b)
+                        invalidate()
+                        onMoved?.invoke()
+                    }
+                    regrab = false
                     lastX = event.x
                     lastY = event.y
-                    invalidate()
-                    onMoved?.invoke()
                 }
             }
             return true
@@ -909,6 +1026,16 @@ class WallpaperActivity : Activity() {
     // region Pictures
 
     /** The size the wallpaper is set at: the screen's, in pixels. */
+    /**
+     * The height, in pixels, of a picture [width] dp wide with the screen's shape, so every
+     * picture in the gallery looks as it will on this phone: short on a 4:3 keypad phone, tall
+     * on a 20:9 one.
+     */
+    private fun tall(width: Int): Int {
+        val (w, h) = targetSize()
+        return dp(width) * h / w
+    }
+
     private fun targetSize(): Pair<Int, Int> {
         val m = resources.displayMetrics
         val bounds = windowManager.currentWindowMetrics.bounds
@@ -978,7 +1105,7 @@ class WallpaperActivity : Activity() {
 
     /** A tile's picture, kept on the phone after the first time so the page opens with them already there. */
     private fun thumbnail(id: Int, url: String): Bitmap? {
-        val file = java.io.File(cacheDir, "wallpaper-thumbs/$id-${dp(TILE_WIDTH)}.jpg")
+        val file = java.io.File(cacheDir, "wallpaper-thumbs/$id-${dp(TILE_WIDTH)}x${tall(TILE_WIDTH)}.jpg")
         if (file.exists()) BitmapFactory.decodeFile(file.path)?.let { return it }
         val bytes = runCatching { open(url).inputStream.use { it.readBytes() } }.getOrNull() ?: return null
         runCatching {
@@ -1007,10 +1134,15 @@ class WallpaperActivity : Activity() {
         /** The photo ids in the collection called [name], for [Shuffle]. */
         fun collection(name: String) = COLLECTIONS.firstOrNull { it.first == name }?.second
 
+        /** How wide each screen of the current wallpaper is drawn on the Wallpaper page, in dp. */
+        private const val CURRENT_WIDTH = 132
+        /** How wide each screen is drawn when choosing where a wallpaper goes, in dp. */
+        private const val WHERE_WIDTH = 104
+        /** How far a wallpaper can be pinched in, times the size that just covers the screen. */
+        private const val MAX_ZOOM = 3f
+        /** How wide the gallery's cards and pictures are, in dp; they're as tall as the screen's shape makes them ([tall]). */
         private const val FEATURED_WIDTH = 120
-        private const val FEATURED_HEIGHT = 210
         private const val TILE_WIDTH = 112
-        private const val TILE_HEIGHT = 200
 
         /**
          * Photos picked by hand from Picsum's Unsplash photos, by their Picsum id: nature,
