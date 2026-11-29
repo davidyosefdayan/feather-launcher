@@ -126,7 +126,8 @@ object Components {
         setPadding(dp(ctx, inset), 0, dp(ctx, inset - if (chevron) 4 else 0), 0)
         background = Ui.pressable(ctx, 0)
         isFocusable = true
-        addView(ImageView(ctx).apply {
+        // 0: no icon, for rows on a page about one thing, where icons would all look alike.
+        if (icon != 0) addView(ImageView(ctx).apply {
             setImageResource(icon)
             imageTintList = ColorStateList.valueOf(if (color == p.text) p.textSecondary else color)
         }, LinearLayout.LayoutParams(dp(ctx, 22), dp(ctx, 22)))
@@ -144,7 +145,7 @@ object Components {
                 ellipsize = android.text.TextUtils.TruncateAt.END
                 setPadding(0, dp(ctx, Ui.SPACE_XS), 0, 0)
             })
-        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(ctx, Ui.SPACE_L) })
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { if (icon != 0) marginStart = dp(ctx, Ui.SPACE_L) })
         if (trailing != null) {
             addView(trailing, LinearLayout.LayoutParams(dp(ctx, 18), dp(ctx, 18)).apply { marginEnd = dp(ctx, Ui.SPACE_S) })
         }
@@ -175,14 +176,15 @@ object Components {
             setPadding(dp(ctx, Ui.SPACE_L), 0, dp(ctx, Ui.SPACE_M), 0)
             background = Ui.pressable(ctx, 0)
             isFocusable = true
-            addView(ImageView(ctx).apply {
+            if (icon != 0) addView(ImageView(ctx).apply {
                 setImageResource(icon)
                 imageTintList = ColorStateList.valueOf(p.textSecondary)
             }, LinearLayout.LayoutParams(dp(ctx, 22), dp(ctx, 22)))
             addView(TextView(ctx).apply {
                 text = label
                 style(TextStyle.Body, p.text)
-            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(ctx, Ui.SPACE_L) })
+                setPadding(0, dp(ctx, Ui.SPACE_M), 0, dp(ctx, Ui.SPACE_M))
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { if (icon != 0) marginStart = dp(ctx, Ui.SPACE_L) })
             addView(switch, LinearLayout.LayoutParams(dp(ctx, FeatherSwitch.WIDTH), dp(ctx, FeatherSwitch.HEIGHT)).apply { marginStart = dp(ctx, Ui.SPACE_M) })
             setOnClickListener {
                 switch.checked = !switch.checked

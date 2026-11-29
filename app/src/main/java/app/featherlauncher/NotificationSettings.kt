@@ -15,7 +15,8 @@ class NotificationSettings(private val s: SettingsActivity) {
 
     fun build(p: Palette) {
         val content = s.content
-        if (!NotificationService.isEnabled(s)) {
+        // Asked for once there's a filter that needs it, not before.
+        if (store.filters.isNotEmpty() && !NotificationService.isEnabled(s)) {
             content.addView(s.spacer())
             content.addView(Components.group(s, p, listOf(
                 Components.row(s, p, R.drawable.ic_unlock, "Notification access", "Off", color = p.danger,
@@ -24,13 +25,13 @@ class NotificationSettings(private val s: SettingsActivity) {
                 },
             )))
             content.addView(Components.footnote(s, p,
-                "Allow notification access to filter incoming notifications. Open ${s.getString(R.string.app_name)} in the list and turn on access."))
+                "Filters need this. Open ${s.getString(R.string.app_name)} in the list and turn it on."))
         }
 
         content.addView(s.heading(p, "Filters"))
         content.addView(s.spacer())
         val rows = store.filters.map { f ->
-            Components.row(s, p, R.drawable.ic_filter, appName(f.app), subtitle = summary(f),
+            Components.row(s, p, 0, appName(f.app), subtitle = summary(f),
                 color = if (f.enabled) p.text else p.textTertiary, chevron = true, inset = Ui.SPACE_L) {
                 edit(f, isNew = false)
             }
@@ -45,7 +46,7 @@ class NotificationSettings(private val s: SettingsActivity) {
         content.addView(s.heading(p, "History"))
         content.addView(s.spacer())
         content.addView(Components.group(s, p, listOf(
-            Components.row(s, p, R.drawable.ic_history, "Hidden notifications", if (count == 0) "None" else count.toString(),
+            Components.row(s, p, 0, "Hidden notifications", if (count == 0) "None" else count.toString(),
                 chevron = true, inset = Ui.SPACE_L) { s.open(SettingsActivity.Page.NOTIFICATION_HISTORY) },
         )))
     }
@@ -91,10 +92,10 @@ class NotificationSettings(private val s: SettingsActivity) {
 
         content.addView(s.spacer())
         content.addView(Components.group(s, p, listOf(
-            Components.row(s, p, R.drawable.ic_app_list, "App", appName(f.app), chevron = true, inset = Ui.SPACE_L) {
+            Components.row(s, p, 0, "App", appName(f.app), chevron = true, inset = Ui.SPACE_L) {
                 pickApp(f.app) { update(f.copy(app = it)) }
             },
-            Components.row(s, p, R.drawable.ic_message, "Words or phrases",
+            Components.row(s, p, 0, "Words or phrases",
                 subtitle = if (f.words.isEmpty()) "Any notification" else f.words.joinToString(", "), chevron = true, inset = Ui.SPACE_L) {
                 // Kept however the sheet is closed: clearing the words and swiping it away means no words.
                 s.overlays.showInputAllowingEmpty("Words or phrases", f.words.joinToString(", "), "sale, promo code", saveOnClose = true) {
@@ -118,7 +119,7 @@ class NotificationSettings(private val s: SettingsActivity) {
             content.addView(s.heading(p, "When"))
             content.addView(s.spacer())
             content.addView(Components.group(s, p, listOf(
-                Components.row(s, p, R.drawable.ic_time, "Hide notifications", f.during?.let(::limitName)?.let { "During $it" } ?: "Always",
+                Components.row(s, p, 0, "Hide notifications", f.during?.let(::limitName)?.let { "During $it" } ?: "Always",
                     chevron = true, inset = Ui.SPACE_L) {
                     Components.choiceSheet(s, p, s.overlays, "Hide notifications",
                         listOf("Always" to null) + limits.map { "During ${it.name}" to null },
@@ -132,7 +133,7 @@ class NotificationSettings(private val s: SettingsActivity) {
         if (!s.filterIsNew) {
             content.addView(s.spacer())
             content.addView(Components.group(s, p, listOf(
-                Components.toggleRow(s, p, R.drawable.ic_filter, "Filter is on", f.enabled) {
+                Components.toggleRow(s, p, 0, "Filter is on", f.enabled) {
                     s.filterDraft = s.filterDraft?.copy(enabled = it)
                 },
             )))
