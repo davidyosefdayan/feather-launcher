@@ -523,11 +523,12 @@ class SettingsActivity : Activity() {
 
     /**
      * One color: the accent on top, the lighter fill below, and a ring when it's the one in use.
-     * The one that [follows] the wallpaper has the wallpaper icon on it.
+     * The one that [follows] the wallpaper has the wallpaper icon on the line between the two
+     * halves, each half of the icon in the other half's color.
      */
     private fun swatchView(p: Palette, look: Palette, selected: Boolean, description: String, follows: Boolean, onPick: () -> Unit): View =
         object : View(this) {
-            private val icon = if (!follows) null else getDrawable(R.drawable.ic_wallpaper)?.mutate()?.apply { setTint(look.onAccent) }
+            private val icon = if (!follows) null else getDrawable(R.drawable.ic_wallpaper)?.mutate()
             private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
             private val ring = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
                 style = android.graphics.Paint.Style.STROKE
@@ -545,11 +546,17 @@ class SettingsActivity : Activity() {
                 canvas.drawArc(oval, 0f, 180f, true, paint)
                 if (selected) canvas.drawCircle(width / 2f, height / 2f, width / 2f - dp(1), ring)
                 icon?.let {
-                    val half = dp(9)
+                    val half = dp(10)
                     val cx = width / 2
-                    val cy = height / 2 - dp(6)
+                    val cy = height / 2
                     it.setBounds(cx - half, cy - half, cx + half, cy + half)
-                    it.draw(canvas)
+                    for (top in listOf(true, false)) {
+                        canvas.save()
+                        if (top) canvas.clipRect(0, 0, width, cy) else canvas.clipRect(0, cy, width, height)
+                        it.setTint(if (top) look.accentSurface else look.accent)
+                        it.draw(canvas)
+                        canvas.restore()
+                    }
                 }
             }
         }.apply {
