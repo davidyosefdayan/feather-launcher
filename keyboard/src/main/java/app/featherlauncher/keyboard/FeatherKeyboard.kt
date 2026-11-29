@@ -14,6 +14,7 @@ import android.view.inputmethod.InputMethod
 import android.view.inputmethod.InputMethodManager
 import android.widget.LinearLayout
 import app.featherlauncher.typing.Composer
+import app.featherlauncher.typing.KeyPositions
 import app.featherlauncher.typing.Language
 import app.featherlauncher.typing.Letters
 import app.featherlauncher.typing.Slot
@@ -189,6 +190,7 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
         touch.show(language, if (numbersOnly && page == Layouts.Page.LETTERS) Layouts.Page.SYMBOLS else page, settings.languages.size > 1)
         touch.shift = shift
         touch.enterAction = enterAction()
+        touch.swipeEnabled = !plain
         showBar()
     }
 
@@ -375,7 +377,7 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
         if (composer.isEmpty) return null
         val (word, learnAs) = composer.finish()
         val literal = composer.literal
-        val corrected = !composer.usesKeys && word != literal
+        val corrected = !composer.usesKeys && !composer.isSwiped && word != literal
         currentInputConnection?.commitText(word, 1)
         if (learning) {
             composer.predictor.learn(learnAs, composer.previous)
@@ -745,6 +747,31 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
             Key.Kind.ENTER -> enter()
             else -> Unit
         }
+    }
+
+    /**
+     * A swiped word: the word before it is finished, a space goes in between, and the swipe's
+     * words are offered with the best one in the box, as on Gboard.
+     */
+    override fun onSwipe(x: FloatArray, y: FloatArray, keys: KeyPositions) {
+        endVoice()
+        cancelTapIfComposing()
+        if (plain) return
+        val ic = currentInputConnection ?: return
+        // One edit, so the text box reports the cursor once, after the new word is in.
+        ic.beginBatchEdit()
+        finishWord()
+        val before = ic.getTextBeforeCursor(1, 0)?.toString().orEmpty()
+        if (before.isNotEmpty() && !before.last().isWhitespace() && before.last() !in "([{\"“'‘/@#-") ic.commitText(" ", 1)
+        startWord()
+        val words = composer.predictor.glide(x, y, keys, composer.previous)
+        if (words.isNotEmpty()) {
+            composer.swipe(words)
+            if (shift == TouchKeyboardView.Shift.ONCE) setShift(TouchKeyboardView.Shift.OFF)
+            lastCorrection = null
+            showWord()
+        }
+        ic.endBatchEdit()
     }
 
     override fun onLanguageHeld() {

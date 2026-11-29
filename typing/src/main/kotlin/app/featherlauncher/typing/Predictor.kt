@@ -65,6 +65,27 @@ class Predictor(
         return found.entries.sortedByDescending { it.value }.take(limit).map { it.key }
     }
 
+    /**
+     * Words for a swipe across the keys, best first: the path's points ([x], [y]) over keys at
+     * [keys]. [previous] puts what usually follows it first.
+     */
+    fun glide(x: FloatArray, y: FloatArray, keys: KeyPositions, previous: String?, limit: Int = 6): List<String> {
+        if (x.size < 2) return emptyList()
+        val glide = Glide(keys, x, y)
+        val found = HashMap<String, Int>()
+        fun offer(word: String, frequency: Int) {
+            if (word in found) return
+            val distance = glide.distance(word)
+            if (distance > MAX_GLIDE_DISTANCE) return
+            found[word] = frequency * 10 - (distance * GLIDE_PENALTY).toInt() + bonus(word, previous)
+        }
+        dictionary?.let { glide.search(it, ::offer) }
+        val own = ownCache ?: user.own(::isKnown).filter { !blocked.isBlocked(it.first) }.also { ownCache = it }
+        for ((word, count) in own) if (glide.fits(word)) offer(word, OWN_FREQUENCY + minOf(count, 20))
+        for (word in names) if (glide.fits(word)) offer(word, NAME_FREQUENCY)
+        return found.entries.sortedByDescending { it.value }.take(limit).map { it.key }
+    }
+
     /** Words likely to come next after [previous], from what the person has written before. */
     fun next(previous: String, limit: Int = 8): List<String> = user.after(previous, limit + 4).filter { !blocked.isBlocked(it) }.take(limit)
 
@@ -73,7 +94,12 @@ class Predictor(
         var s = frequency * 10
         if (exact) s += EXACT_BONUS else s -= extra * 120
         s -= cost * COST_PENALTY
-        s += minOf(user.count(word), 30) * 60
+        return s + bonus(word, previous)
+    }
+
+    /** More for words the person uses, and most for what they usually write after [previous]. */
+    private fun bonus(word: String, previous: String?): Int {
+        var s = minOf(user.count(word), 30) * 60
         if (previous != null) s += minOf(user.pairCount(previous, word), 10) * 400
         return s
     }
@@ -143,5 +169,9 @@ class Predictor(
         private const val MAX_VISITS = 20_000
         private const val COMPLETIONS = 12
         private const val MAX_OPENED = 400
+        /** Each key width a swipe is from a word's path, on average. */
+        private const val GLIDE_PENALTY = 4000
+        /** Words further from the swipe than this (in key widths, on average) aren't offered. */
+        private const val MAX_GLIDE_DISTANCE = 1.2f
     }
 }

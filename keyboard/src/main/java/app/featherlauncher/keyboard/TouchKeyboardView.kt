@@ -12,6 +12,7 @@ import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
+import app.featherlauncher.typing.KeyPositions
 import app.featherlauncher.typing.Language
 import kotlin.math.hypot
 import kotlin.math.roundToInt
@@ -19,7 +20,7 @@ import kotlin.math.roundToInt
 /**
  * The keyboard on the screen, drawn by hand so it's quick on small phones. It sends what was
  * touched to its [listener]; a touched letter comes with the letters next to it, so a slightly
- * missed key can still find the word.
+ * missed key can still find the word. A finger sliding across the letters swipes a word.
  */
 class TouchKeyboardView(context: Context) : View(context) {
     interface Listener {
@@ -29,6 +30,8 @@ class TouchKeyboardView(context: Context) : View(context) {
         fun onKey(kind: Key.Kind)
         /** The language key or the space bar was held. */
         fun onLanguageHeld()
+        /** A word was swiped: the finger's path ([x], [y]) over the letter keys at [keys]. */
+        fun onSwipe(x: FloatArray, y: FloatArray, keys: KeyPositions)
     }
 
     enum class Shift { OFF, ONCE, LOCK }
@@ -71,6 +74,16 @@ class TouchKeyboardView(context: Context) : View(context) {
     private var held: Runnable? = null
     /** The key held long enough to do its held action; its release does nothing more. */
     private var heldDone = false
+
+    /** Whether sliding across the letters swipes a word (not in password boxes). */
+    var swipeEnabled = true
+    /** The finger swiping, or -1, and its path so far. */
+    private var swiping = -1
+    private val swipeX = ArrayList<Float>()
+    private val swipeY = ArrayList<Float>()
+    private val trail = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE; strokeWidth = 4 * density; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
+    }
 
     fun show(language: Language, page: Layouts.Page, languageKey: Boolean) {
         if (this.language == language && this.page == page && this.languageKey == languageKey && rows.isNotEmpty()) return
@@ -134,6 +147,14 @@ class TouchKeyboardView(context: Context) : View(context) {
                 Key.Kind.ENTER -> enterIcon(canvas, rect, ink)
                 Key.Kind.GAP -> Unit
             }
+        }
+        if (swiping >= 0 && swipeX.size > 1) {
+            path.reset()
+            path.moveTo(swipeX[0], swipeY[0])
+            for (i in 1 until swipeX.size) path.lineTo(swipeX[i], swipeY[i])
+            trail.color = colors.accent
+            trail.alpha = 170
+            canvas.drawPath(path, trail)
         }
     }
 
@@ -245,6 +266,7 @@ class TouchKeyboardView(context: Context) : View(context) {
         val id = event.getPointerId(i)
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
+                if (swiping >= 0) return true
                 // Another finger down finishes the key under the first one, as typing with two thumbs does.
                 if (event.actionMasked == MotionEvent.ACTION_POINTER_DOWN) for (other in down.keys.toList()) release(other)
                 val x = event.getX(i)
@@ -257,18 +279,76 @@ class TouchKeyboardView(context: Context) : View(context) {
                 startHold(hit.first)
                 invalidate()
             }
+            MotionEvent.ACTION_MOVE -> {
+                if (swiping >= 0) {
+                    val p = event.findPointerIndex(swiping)
+                    if (p >= 0) {
+                        for (h in 0 until event.historySize) addSwipePoint(event.getHistoricalX(p, h), event.getHistoricalY(p, h))
+                        addSwipePoint(event.getX(p), event.getY(p))
+                        invalidate()
+                    }
+                } else if (swipeEnabled && down.size == 1) {
+                    startSwipeIfMoved(event)
+                }
+            }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
-                release(id)
+                if (id == swiping) finishSwipe() else if (swiping < 0) release(id)
                 invalidate()
             }
             MotionEvent.ACTION_CANCEL -> {
                 down.clear()
                 downAt.clear()
+                swiping = -1
                 stopHold()
                 invalidate()
             }
         }
         return true
+    }
+
+    /**
+     * A finger on a letter that has slid most of a key away starts a swipe, as on Gboard; a
+     * small slide is still a tap.
+     */
+    private fun startSwipeIfMoved(event: MotionEvent) {
+        val (id, hit) = down.entries.first().let { it.key to it.value }
+        if (hit.first.kind != Key.Kind.LETTER || heldDone || page != Layouts.Page.LETTERS) return
+        val p = event.findPointerIndex(id)
+        if (p < 0) return
+        val (x0, y0) = downAt[id] ?: return
+        val unit = (width - gap) / 10f
+        if (hypot(event.getX(p) - x0, event.getY(p) - y0) < unit * 0.8f) return
+        stopHold()
+        swiping = id
+        down.clear()
+        downAt.remove(id)
+        swipeX.clear()
+        swipeY.clear()
+        addSwipePoint(x0, y0)
+        for (h in 0 until event.historySize) addSwipePoint(event.getHistoricalX(p, h), event.getHistoricalY(p, h))
+        addSwipePoint(event.getX(p), event.getY(p))
+        invalidate()
+    }
+
+    private fun addSwipePoint(x: Float, y: Float) {
+        swipeX += x
+        swipeY += y
+    }
+
+    private fun finishSwipe() {
+        swiping = -1
+        val x = swipeX.toFloatArray()
+        val y = swipeY.toFloatArray()
+        swipeX.clear()
+        swipeY.clear()
+        listener?.onSwipe(x, y, keyPositions())
+    }
+
+    /** Where the letter keys are, for reading a swipe. */
+    private fun keyPositions(): KeyPositions {
+        val keys = KeyPositions((width - gap) / 10f)
+        for ((key, r) in placed) if (key.kind == Key.Kind.LETTER) keys.put(key.char, r.centerX(), r.centerY())
+        return keys
     }
 
     /** Delete repeats while held; the language key and space bar have something held. */
