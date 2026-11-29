@@ -125,10 +125,12 @@ class SuggestionBar(context: Context) : View(context) {
         val h = barHeight.toFloat()
 
         c.message?.let {
-            // Voice typing: the mic stays where it's touched, on the right, in the accent color,
-            // with what's happening beside it.
+            // Voice typing: the mic stays where it's touched, on the right, lit up in a filled
+            // circle of the accent color so it's clear it's on, with what's happening beside it.
             val m = RectF(width - h * 1.2f, 0f, width.toFloat(), h)
-            mic(canvas, m.centerX(), m.centerY(), colors.accent)
+            fill.color = colors.accent
+            canvas.drawCircle(m.centerX(), m.centerY(), h * 0.42f, fill)
+            mic(canvas, m.centerX(), m.centerY(), colors.onAccent)
             textPaint.color = colors.text
             textPaint.typeface = Typeface.DEFAULT
             canvas.drawText(ellipsize(it, m.left - pad * 2), m.left / 2f, centerY(textPaint), textPaint)
