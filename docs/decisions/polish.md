@@ -3,14 +3,12 @@
 ## Agreed
 
 - Keys: a number that has a hold shortcut typed the plain digit in other apps and never reached the T9 keyboard, so its letters couldn't be typed (since 1.7). While a text box is being edited, numbers go straight to the keyboard, and their shortcuts don't run there. It has to be accurate, and the same in every text box. (David, 2026-11-28: "If we could do this accurately, then I think that's acceptable because anyway, people don't expect when they're typing, holding down might actually want to trigger something")
+- Keys: * and # keep their shortcuts while typing, as in 1.7: held, one runs its shortcut, and a quick press types the character, so the keyboard's own use of that key is lost. Android gives no way to hand a key back to the keyboard. (David, 2026-11-28: "it works so thats ok")
 - Menus opened with a finger don't show Move, which moves things with the arrow keys: on home screen items, on apps in the app list and on category tabs. Opened from the keypad, they do. (David, 2026-11-28: "if I click something with my finger it shouldn't be like you know something that only D-pad control if I hold down it with a d-pad then it makes sense")
 
 ## Open
 
-- Keys: * and # keep their shortcuts while typing, as in 1.7: held, one runs its shortcut, and a quick press types the character, so the keyboard's own use of that key is lost. Sending them to the keyboard broke David's hold * to switch keyboards ("that doesn't work anymore because now if I'm already in the key thing I just hold down and it presses a bunch of stars"). Built for David to try. (Claude's recommendation)
-- Keys: a number held in a text box is left to the phone, and on David's M5 Android then opens the dialer's Fast dial screen. The phone has no setting for it. Feather can only stop it by taking the number, and then the T9 keyboard can't have it. One way around: when Fast dial opens right after a held number, Feather goes back and runs its own shortcut; it would be made for this kind of phone only. (question)
 - Keys, lock screen: a held number runs its shortcut on the lock screen, and a quick press still types the PIN. The number also reaches the lock screen, since a key Feather takes can't be handed back, so on a phone that takes PIN digits there a held number may also be typed as one. Built for David to try. (David's idea, still exploring: "I have one of my shortcuts set up to open the flashlight, and I like using that even when it's on lock screen")
-- Keys: a number held just after unlocking opens the phone's speed dial, not Feather's shortcut. For up to about a second after the PIN is accepted, Android still reports the phone as locked, so Feather leaves the number to the phone (measured on an emulator; David saw it "right when I opened the lock screen for the first time"). Android gives no signal for that moment. On a phone with no PIN, Feather could take numbers on the lock screen outright, which would close it there. (question)
 - Wallpaper: how the kinds fit together. Weather, Your photo, Photo Shuffle and Light & dark each quietly turn the others off, and nothing shows which one is in use beyond a small "In use" caption. (question)
 - Wallpaper, Light & dark: one screen that shows both halves and stays open until both are chosen. Today the first half sends you back to the gallery with a "Now pick the dark one" toast, and the pair has to be opened again. (Claude's recommendation, from David: "we don't have a screen for picking a pair")
 - Wallpaper, Light & dark: either half can be your own photo. Today a half can only come from Collections or Colors. (Claude's recommendation)
@@ -34,3 +32,8 @@
 ## Rejected
 
 - Keys, lock screen: held numbers stay off on the lock screen of every phone, so a key held in a pocket can't open an app or start a call. (David, 2026-11-28: "these are physical buttons people don't usually by mistake press them")
+
+## Deferred
+
+- Keys: a number held while typing opens the phone's Fast dial instead of its shortcut. https://github.com/davidyosefdayan/feather-launcher/issues/49
+- Keys: a number held just after unlocking opens the phone's speed dial instead of its shortcut. https://github.com/davidyosefdayan/feather-launcher/issues/50
