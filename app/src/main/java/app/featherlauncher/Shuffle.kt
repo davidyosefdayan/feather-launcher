@@ -47,6 +47,10 @@ object Shuffle {
     private val main = Handler(Looper.getMainLooper())
     @Volatile private var busy = false
 
+    /** A change of set or a start while a photo was being set: it runs again once that one is done. */
+    private var again = false
+    private var againDone: ((Boolean) -> Unit)? = null
+
     private fun folder(context: Context) = File(context.filesDir, "shuffle")
 
     /** The album photo set last, as it was set, for the Wallpaper page's preview. */
@@ -234,6 +238,11 @@ object Shuffle {
     fun next(context: Context, screenOn: Boolean = false, force: Boolean = false, done: ((Boolean) -> Unit)? = null) {
         val app = context.applicationContext
         val prefs = Prefs(app)
+        if (busy && force) {
+            again = true
+            done?.let { againDone = it }
+            return
+        }
         if (!prefs.shuffleOn || busy) {
             done?.invoke(false)
             return
@@ -286,6 +295,15 @@ object Shuffle {
             }.onFailure { if (source == Source.COLLECTION && index >= 0) ids?.getOrNull(index)?.let { File(downloads(app), "$it-${w}x$h.jpg").delete() } }.isSuccess
             main.post {
                 busy = false
+                if (again) {
+                    // The set changed meanwhile: its first photo goes up now, from the start.
+                    again = false
+                    val then = againDone
+                    againDone = null
+                    done?.invoke(ok)
+                    next(app, force = true, done = then)
+                    return@post
+                }
                 // Offline (a collection's photo didn't come), or the album can't be read: it tries again next time.
                 if (ok) {
                     prefs.shuffleIndex = index

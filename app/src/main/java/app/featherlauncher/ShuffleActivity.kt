@@ -60,6 +60,9 @@ class ShuffleActivity : Activity() {
     }
     /** Tiles not near the screen yet, with how to read their pictures; read as they come near. */
     private val unloaded = ArrayList<Pair<ImageView, () -> Bitmap?>>()
+
+    /** How many photo tiles show before the one with how many more there are. */
+    private var tileLimit = MAX_TILES
     private val spot = IntArray(2)
 
     private var firstRead = true
@@ -570,20 +573,20 @@ class ShuffleActivity : Activity() {
 
     /**
      * The photos as square tiles, four across. Chosen photos start with a tile to add more, and
-     * can be selected to take out: hold one, or press Select. A big album shows its first
-     * [MAX_TILES], the last with how many more there are.
+     * can be selected to take out: hold one, or press Select. Many photos show [MAX_TILES] at a
+     * time, the last with how many more there are; pressing it shows the next ones.
      */
     private fun grid(tiles: List<Pair<String, () -> Bitmap?>>, source: Shuffle.Source): View {
         val chosen = source == Shuffle.Source.PHOTOS
         val files = if (chosen) Shuffle.photos(this) else emptyList()
         val cells = ArrayList<View>()
         if (chosen && !selecting) cells += addTile()
-        val shown = if (tiles.size > MAX_TILES) tiles.take(MAX_TILES - 1) else tiles
+        val shown = if (tiles.size > tileLimit) tiles.take(tileLimit - 1) else tiles
         shown.forEachIndexed { i, (key, load) ->
             val file = files.getOrNull(i)
             cells += photoTile(key, load, file)
         }
-        if (tiles.size > MAX_TILES) cells += moreTile(tiles.size - shown.size)
+        if (tiles.size > tileLimit) cells += moreTile(tiles.size - shown.size)
         val gap = dp(GAP)
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -669,6 +672,14 @@ class ShuffleActivity : Activity() {
     private fun moreTile(more: Int): View = FrameLayout(this).apply {
         val p = palette
         background = Ui.rounded(this@ShuffleActivity, p.surfaceHigh, TILE_RADIUS)
+        foreground = Ui.pressable(this@ShuffleActivity, TILE_RADIUS)
+        isFocusable = true
+        tag = "more"
+        contentDescription = "Show $more more"
+        setOnClickListener {
+            tileLimit += MAX_TILES
+            build()
+        }
         addView(TextView(this@ShuffleActivity).apply {
             text = "+$more"
             gravity = Gravity.CENTER
