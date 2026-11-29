@@ -100,7 +100,7 @@ class EmojiPanel(context: Context) : LinearLayout(context) {
             title.textSize = rowHeight * 0.28f
             cell = (height - titleHeight) / rows
             starts = FloatArray(categories.size)
-            var x = cell * 0.25f
+            var x = margin()
             categories.forEachIndexed { i, c ->
                 starts[i] = x
                 val columns = ceil(c.emoji.size / rows.toDouble()).toInt().coerceAtLeast(1)
@@ -112,7 +112,11 @@ class EmojiPanel(context: Context) : LinearLayout(context) {
             invalidate()
         }
 
-        fun start(category: Int) = starts.getOrElse(category) { 0f }
+        /** The space before the first category, kept when a category is jumped to. */
+        private fun margin() = cell * 0.25f
+
+        /** Where to scroll to show [category]: with the same space before it as the first one has. */
+        fun start(category: Int) = (starts.getOrElse(category) { 0f } - margin()).coerceAtLeast(0f)
 
         /** The category at [x] along the strip. */
         fun categoryAt(x: Int): Int = starts.indexOfLast { it <= x }.coerceAtLeast(0)
