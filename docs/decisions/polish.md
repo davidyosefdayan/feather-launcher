@@ -19,7 +19,7 @@
 - Wallpaper, Photo Shuffle: how its card and sheet look. (David's idea, still exploring: "it looks horrible")
 - Wallpaper, Weather: tapping it sets it at once, with no preview, unlike every other wallpaper. Open the preview first. (Claude's recommendation)
 - Wallpaper, Your photo in light and dark: one photo is used for both, dimmed in dark mode when "Dim wallpaper when dark mode is on" is on. Whether that looks right needs checking on the phone. (question)
-- Dark mode: "Dim the wallpaper" follows the phone's dark mode, while app icons follow Feather's Theme setting. Make both follow Feather's Theme. (Claude's recommendation)
+- Dark mode: "Dim wallpaper when dark mode is on" follows the phone's dark mode, while app icons follow Feather's Theme setting. Make both follow Feather's Theme. (Claude's recommendation)
 - Settings: go through every page and fix wording, order and leftovers. (David's idea, still exploring)
 - Settings: a Home screen page for the grid, the dock, and "App names on the home screen" (today under Appearance → Icons). (Claude's recommendation)
 - Settings, grid: choose how many apps fit on a page. Today it's 4 across, with the rows fitted to the screen (3 to 7). (David's idea, still exploring)
