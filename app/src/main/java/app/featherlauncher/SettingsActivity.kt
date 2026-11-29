@@ -395,7 +395,9 @@ class SettingsActivity : Activity() {
         val shape = prefs.iconShape
         content.addView(Components.group(this, p, listOf(
             Components.row(this, p, R.drawable.ic_theme, "Theme", prefs.themeMode.label, chevron = true, inset = Ui.SPACE_L) {
-                Components.choiceSheet(this, p, overlays, "Theme", ThemeMode.entries.map { it.label to null }, prefs.themeMode.ordinal) {
+                val pictures = listOf(OptionPicture.Kind.THEME_PHONE, OptionPicture.Kind.THEME_LIGHT, OptionPicture.Kind.THEME_DARK)
+                Components.choiceSheet(this, p, overlays, "Theme", ThemeMode.entries.mapIndexed { i, mode -> mode.label to OptionPicture(this, pictures[i], p) },
+                    prefs.themeMode.ordinal, previewSize = PICTURE) {
                     prefs.themeMode = ThemeMode.entries[it]
                     build()
                 }
@@ -591,14 +593,18 @@ class SettingsActivity : Activity() {
         content.addView(Components.group(this, p, listOf(
             Components.row(this, p, R.drawable.ic_list_style, "Style", styles[if (prefs.drawerCategories) 0 else 1],
                 chevron = true, inset = Ui.SPACE_L) {
-                Components.choiceSheet(this, p, overlays, "App list style", styles.map { it to null }, if (prefs.drawerCategories) 0 else 1) {
+                val pictures = listOf(OptionPicture.Kind.CATEGORIES, OptionPicture.Kind.ALL_APPS)
+                Components.choiceSheet(this, p, overlays, "App list style", styles.mapIndexed { i, it -> it to OptionPicture(this, pictures[i], p) },
+                    if (prefs.drawerCategories) 0 else 1, previewSize = PICTURE) {
                     prefs.drawerCategories = it == 0
                     build()
                 }
             },
             Components.row(this, p, R.drawable.ic_grid, "Show apps as", layouts[if (prefs.drawerGrid) 0 else 1],
                 chevron = true, inset = Ui.SPACE_L) {
-                Components.choiceSheet(this, p, overlays, "Show apps as", layouts.map { it to null }, if (prefs.drawerGrid) 0 else 1) {
+                val pictures = listOf(OptionPicture.Kind.GRID, OptionPicture.Kind.LIST)
+                Components.choiceSheet(this, p, overlays, "Show apps as", layouts.mapIndexed { i, it -> it to OptionPicture(this, pictures[i], p) },
+                    if (prefs.drawerGrid) 0 else 1, previewSize = PICTURE) {
                     prefs.drawerGrid = it == 0
                     build()
                 }
@@ -945,6 +951,8 @@ class SettingsActivity : Activity() {
         private const val SWATCHES_PER_ROW = 5
         /** A swatch's size, in dp. */
         private const val SWATCH = 48
+        /** The drawings in choice sheets: Theme, App list style. */
+        private const val PICTURE = 72
         /** Marks the swatch in use, so the keypad starts on it. */
         private const val SELECTED = "selected"
         private const val REQUEST_CONTACT = 31

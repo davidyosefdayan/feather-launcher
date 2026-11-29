@@ -23,7 +23,13 @@ Every screen follows the same rules, so people find things in the same place eve
 - **Never grey the button out.** If something is missing, say what when it's pressed ("Choose a key first").
 - **Settings pages save every change straight away** and have no button. A button is only for something you try first and then use (App grid, a wallpaper) or a form you fill in (a shortcut, a filter).
 - **Selecting turns the top bar into the selection bar:** Close, how many are selected, and the action (Remove).
-- **Picking one value from a list** opens a bottom sheet with a check next to the current one (`Components.choiceSheet`). Sheets and dialogs keep their buttons at the bottom.
+- **Choosing one option** works one of these ways, whichever comes first:
+  - **On or off:** a switch.
+  - **Part of a form you fill in, then Save** (a shortcut, a filter, a limit): two or three short options as buttons in the form.
+  - **Changes the whole home screen, so a small picture can't show it** (wallpaper, app grid): its own page, with a preview of the home screen at the top, the options under it and Apply at the top right.
+  - **The options are your own pictures** (albums, photos, the wallpaper gallery): a page of pictures, and tapping one picks it.
+  - **Everything else:** a row showing the current value, which opens a bottom sheet with a check next to the current one (`Components.choiceSheet`). When the options look different, each gets a small picture in the sheet (`OptionPicture`, a color, an icon shape). A picture of the screen (a theme, the app list) has the phone's own shape, as wallpapers do.
+- **Sheets and dialogs** keep their buttons at the bottom.
 - **Deleting or turning off** what a page is about is a red row at the end of the page (Delete shortcut, Turn off Photo Shuffle).
 - **Notes under rows** only when the screen can't explain itself. No warnings about what happens anyway.
 
