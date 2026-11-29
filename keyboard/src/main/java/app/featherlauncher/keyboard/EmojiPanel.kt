@@ -31,6 +31,8 @@ class EmojiPanel(context: Context) : LinearLayout(context) {
     }
 
     var listener: Listener? = null
+    /** A light buzz with each emoji or Delete touched. */
+    var vibrate = true
     private val density = resources.displayMetrics.density
     private val scroller = object : HorizontalScrollView(context) {
         override fun onScrollChanged(l: Int, t: Int, oldl: Int, oldt: Int) {
@@ -232,7 +234,7 @@ class EmojiPanel(context: Context) : LinearLayout(context) {
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> if (i == cells.lastIndex) {
                     // Delete repeats while held, as on the keys.
-                    performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    if (vibrate) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                     listener?.onDelete()
                     handler.postDelayed(repeat, 400)
                 }
@@ -254,7 +256,7 @@ class EmojiPanel(context: Context) : LinearLayout(context) {
     }
 
     private fun pick(emoji: String) {
-        performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+        if (vibrate) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
         RecentEmoji.remember(context, emoji)
         listener?.onEmoji(emoji)
     }

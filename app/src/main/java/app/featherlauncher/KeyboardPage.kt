@@ -45,7 +45,15 @@ class KeyboardPage(private val s: SettingsActivity) {
                 s.build()
             }
         }))
-        if (on.size > 1) content.addView(Components.footnote(s, p, "Switch languages with the globe key, or hold # on the number keys."))
+        if (on.size > 1) content.addView(Components.footnote(s, p, "Switch languages with the globe key, or * on the number keys."))
+
+        content.addView(s.heading(p, "Typing"))
+        content.addView(s.spacer())
+        content.addView(Components.group(s, p, listOf(
+            Components.toggleRow(s, p, R.drawable.ic_vibration, "Vibrate on key press", settings.vibrate) { settings.vibrate = it },
+            Components.toggleRow(s, p, R.drawable.ic_swipe, "Swipe to type", settings.swipe) { settings.swipe = it },
+        )))
+        content.addView(Components.footnote(s, p, "Slide your finger from letter to letter to type a word."))
 
         content.addView(s.heading(p, "Words"))
         content.addView(s.spacer())
@@ -58,10 +66,22 @@ class KeyboardPage(private val s: SettingsActivity) {
         )))
 
         content.addView(s.heading(p, "Number keys"))
-        content.addView(Components.footnote(s, p,
-            "# switches between T9, abc and 123. * shows the next word in T9.\n" +
-                "Hold a number to type it, or to run its shortcut if it has one.\n" +
-                "Hold * to show or hide the keyboard on the screen. Hold # to switch languages."))
+        content.addView(s.spacer())
+        val keypad = settings.keypadTyping
+        content.addView(Components.group(s, p, listOf(
+            Components.toggleRow(s, p, R.drawable.ic_dialpad, "Type with the number keys", keypad) {
+                settings.keypadTyping = it
+                s.build()
+            },
+        )))
+        content.addView(Components.footnote(s, p, if (keypad) {
+            "# changes the mode: T9, abc or 123.\n" +
+                "* changes the letters: each language, and capitals.\n" +
+                "1 types symbols and emoji.\n" +
+                "Hold a key to type it, or to run its shortcut if it has one."
+        } else {
+            "The keyboard stays on the screen, and the number keys type numbers."
+        }))
     }
 
     /** Your words: the ones you added, in every language, with a way to add more. */

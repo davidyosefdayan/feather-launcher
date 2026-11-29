@@ -25,6 +25,24 @@ class KeyboardSettings(context: Context) {
         get() = sp.getBoolean("predictive", true)
         set(value) = sp.edit().putBoolean("predictive", value).apply()
 
+    /** A light buzz with each key touched on the screen. */
+    var vibrate: Boolean
+        get() = sp.getBoolean("vibrate", true)
+        set(value) = sp.edit().putBoolean("vibrate", value).apply()
+
+    /** Typing a word by sliding a finger across its letters. */
+    var swipe: Boolean
+        get() = sp.getBoolean("swipe", true)
+        set(value) = sp.edit().putBoolean("swipe", value).apply()
+
+    /**
+     * Typing words with the number keys (T9, abc). Off, the keys stay on the screen and the
+     * number keys type numbers.
+     */
+    var keypadTyping: Boolean
+        get() = sp.getBoolean("keypadTyping", true)
+        set(value) = sp.edit().putBoolean("keypadTyping", value).apply()
+
     companion object {
         /** Whether Feather's keyboard is turned on in Android's keyboard settings. */
         fun isEnabled(context: Context): Boolean {

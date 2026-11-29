@@ -89,6 +89,8 @@ class TouchKeyboardView(context: Context) : View(context) {
 
     /** Whether sliding across the letters swipes a word (not in password boxes). */
     var swipeEnabled = true
+    /** A light buzz with each key touched. */
+    var vibrate = true
     /** The finger swiping, or -1, and its path so far. */
     private var swiping = -1
     private val swipeX = ArrayList<Float>()
@@ -300,7 +302,7 @@ class TouchKeyboardView(context: Context) : View(context) {
                 downAt[id] = x to y
                 heldDone = false
                 cursorFrom = Float.NaN
-                performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                if (vibrate) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                 startHold(hit.first)
                 when (hit.first.kind) {
                     Key.Kind.LETTER -> showPreview(hit, if (shift != Shift.OFF && language.cased) hit.first.label.uppercase() else hit.first.label)
@@ -433,7 +435,7 @@ class TouchKeyboardView(context: Context) : View(context) {
             Key.Kind.LETTER -> key.hold?.let { digit ->
                 val hold = Runnable {
                     heldDone = true
-                    performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                    if (vibrate) performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                     preview?.let { showPreview(it, digit, held = true) }
                     listener?.onText(digit)
                 }

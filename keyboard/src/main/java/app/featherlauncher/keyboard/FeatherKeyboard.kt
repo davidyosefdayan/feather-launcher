@@ -157,7 +157,7 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
             return true
         }
         val asked = flags and InputMethod.SHOW_EXPLICIT != 0
-        if (!hasKeypad || asked) {
+        if (!hasKeypad || asked || !settings.keypadTyping) {
             touchShown = true
             refresh()
             return true
@@ -165,8 +165,12 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
         return false
     }
 
+    /** Whether the keys are on the screen, rather than only the bar for typing with the number keys. */
+    private fun keysOnScreen() = touchShown || !hasKeypad || !settings.keypadTyping
+
     /** Shows the keyboard for typing with the number keys: just the suggestion bar. */
     private fun showForKeys() {
+        if (!settings.keypadTyping) return
         emojiShown = false
         if (touchShown) {
             touchShown = false
@@ -190,7 +194,7 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
         val screen = resources.displayMetrics.heightPixels
         bar.barHeight = (screen * 0.06f).roundToInt().coerceIn((30 * density).roundToInt(), (40 * density).roundToInt())
         touch.rowHeight = ((screen * 0.40f - bar.barHeight) / 4).roundToInt().coerceIn((34 * density).roundToInt(), (50 * density).roundToInt())
-        val keys = touchShown || !hasKeypad
+        val keys = keysOnScreen()
         touch.visibility = if (keys && !emojiShown) View.VISIBLE else View.GONE
         emoji?.let {
             val show = keys && emojiShown
@@ -200,14 +204,16 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
         touch.show(language, if (numbersOnly && page == Layouts.Page.LETTERS) Layouts.Page.SYMBOLS else page, settings.languages.size > 1)
         touch.shift = shift
         touch.enterAction = enterAction()
-        touch.swipeEnabled = !plain
+        touch.swipeEnabled = !plain && settings.swipe
+        touch.vibrate = settings.vibrate
+        emoji?.vibrate = settings.vibrate
         touch.roomAbove = bar.barHeight
         showBar()
     }
 
     private fun showBar() {
         val bar = bar ?: return
-        val keys = touchShown || !hasKeypad
+        val keys = keysOnScreen()
         val composing = !composer.isEmpty
         bar.show(SuggestionBar.Content(
             choices = if (composing) composer.choices else nextWords,
@@ -631,7 +637,7 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
 
     /** Whether Back deletes: typing with the number keys, with something to delete. */
     private fun backDeletes(): Boolean {
-        if (leaving || !isInputViewShown || touchShown || !hasKeypad) return false
+        if (leaving || !isInputViewShown || keysOnScreen()) return false
         val ic = currentInputConnection ?: return false
         return !composer.isEmpty || tapKey != -1 || !ic.getTextBeforeCursor(1, 0).isNullOrEmpty() || !ic.getSelectedText(0).isNullOrEmpty()
     }
@@ -641,6 +647,15 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
 
     /** A number, * or # pressed and let go (not held). */
     private fun press(keyCode: Int) {
+        // Typing on the screen only: the number keys type what's on them.
+        if (!settings.keypadTyping) {
+            typeText(when (keyCode) {
+                KeyEvent.KEYCODE_STAR -> "*"
+                KeyEvent.KEYCODE_POUND -> "#"
+                else -> (keyCode - KeyEvent.KEYCODE_0).toString()
+            })
+            return
+        }
         showForKeys()
         if (keyCode != KeyEvent.KEYCODE_STAR) lastCorrection = null
         val digit = keyCode - KeyEvent.KEYCODE_0
