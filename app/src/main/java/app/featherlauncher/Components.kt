@@ -212,6 +212,57 @@ object Components {
             setOnClickListener { onClick() }
         }
 
+    /**
+     * The top bar of every full screen, so they all work the same way (see CONTRIBUTING.md):
+     * Back, or Close for a screen that's dismissed, at the top left, then the title, then the
+     * screen's one main action at the top right, made with [actionButton]. It reaches up behind
+     * the status bar by [top].
+     */
+    fun topBar(
+        ctx: Context,
+        p: Palette,
+        top: Int,
+        title: String,
+        close: Boolean = false,
+        color: Int = p.text,
+        action: View? = null,
+        onNav: () -> Unit,
+    ) = LinearLayout(ctx).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        minimumHeight = dp(ctx, 64) + top
+        setPadding(dp(ctx, Ui.SPACE_S), top, dp(ctx, Ui.SPACE_L), 0)
+        addView(ImageView(ctx).apply {
+            setImageResource(if (close) R.drawable.ic_close else R.drawable.ic_arrow_back)
+            imageTintList = ColorStateList.valueOf(color)
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            background = if (color == p.text) Ui.pressable(ctx, Ui.RADIUS_PILL) else Ui.pressable(ctx, Ui.RADIUS_PILL, focusColor = color)
+            isFocusable = true
+            contentDescription = if (close) "Close" else "Back"
+            setOnClickListener { onNav() }
+        }, LinearLayout.LayoutParams(dp(ctx, 48), dp(ctx, 48)))
+        addView(TextView(ctx).apply {
+            text = title
+            style(TextStyle.Title, color)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            if (color != p.text) setShadowLayer(dp(ctx, 4).toFloat(), 0f, 0f, 0x88000000.toInt())
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+            marginStart = dp(ctx, Ui.SPACE_S)
+            marginEnd = dp(ctx, Ui.SPACE_S)
+        })
+        if (action != null) addView(action, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(ctx, 44)))
+    }
+
+    /** The main action at the top right of a [topBar]: filled, named after what it does. */
+    fun actionButton(ctx: Context, p: Palette, text: String, danger: Boolean = false, onClick: () -> Unit) =
+        pillButton(ctx, text, if (danger) p.danger else p.accent, p.onAccent, onClick).apply {
+            // Room to spare: at some screen densities the text draws a little wider than it measures.
+            minWidth = dp(ctx, 80)
+            setPadding(dp(ctx, Ui.SPACE_L + 4), 0, dp(ctx, Ui.SPACE_L + 6), 0)
+        }
+
     fun pillButton(ctx: Context, text: String, fill: Int, color: Int, onClick: () -> Unit) = TextView(ctx).apply {
         this.text = text
         gravity = Gravity.CENTER

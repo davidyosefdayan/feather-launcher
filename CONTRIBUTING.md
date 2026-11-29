@@ -13,6 +13,20 @@ Thanks for helping. Bug fixes, fixes for a particular phone, and small improveme
 - **Test on a phone or emulator,** ideally a small screen and Android 11 as well (Feather supports Android 11 and newer).
 - **Describe what changed and how you tested it** in the pull request.
 
+## How screens work
+
+Every screen follows the same rules, so people find things in the same place everywhere.
+
+- **The top bar** has Back at the left (Close when the screen is something you dismiss, like selecting or adding photos), then the title. Build it with `Components.topBar`.
+- **The main action goes at the top right,** as a filled button made with `Components.actionButton`: Save, Apply, Set wallpaper, Add 3. One per screen. Never at the bottom of the page.
+- **Name the button after what it does.** Not "Done" or "OK".
+- **Never grey the button out.** If something is missing, say what when it's pressed ("Choose a key first").
+- **Settings pages save every change straight away** and have no button. A button is only for something you try first and then use (App grid, a wallpaper) or a form you fill in (a shortcut, a filter).
+- **Selecting turns the top bar into the selection bar:** Close, how many are selected, and the action (Remove).
+- **Picking one value from a list** opens a bottom sheet with a check next to the current one (`Components.choiceSheet`). Sheets and dialogs keep their buttons at the bottom.
+- **Deleting or turning off** what a page is about is a red row at the end of the page (Delete shortcut, Turn off Photo Shuffle).
+- **Notes under rows** only when the screen can't explain itself. No warnings about what happens anyway.
+
 ## Trying your build
 
 Debug builds install as **Feather Dev**, a separate app next to Feather, so testing never touches your real home screen:

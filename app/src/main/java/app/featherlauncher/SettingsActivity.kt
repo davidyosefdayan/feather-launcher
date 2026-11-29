@@ -184,6 +184,7 @@ class SettingsActivity : Activity() {
 
         val page = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val header = header(p)
+        topBar = header
         page.addView(header)
         val tint = Ui.scrollTint(header, p.surface, p.surfaceScrolled)
         content = LinearLayout(this).apply {
@@ -226,43 +227,29 @@ class SettingsActivity : Activity() {
         })
     }
 
-    /** The back arrow and the page's title. It reaches up behind the status bar, so its tint does too. */
-    private fun header(p: Palette) = LinearLayout(this).apply {
-        orientation = LinearLayout.HORIZONTAL
-        gravity = Gravity.CENTER_VERTICAL
-        minimumHeight = dp(64) + insets.top
-        setPadding(dp(Ui.SPACE_S), insets.top, dp(Ui.SPACE_L), 0)
-        addView(ImageView(this@SettingsActivity).apply {
-            setImageResource(R.drawable.ic_arrow_back)
-            imageTintList = android.content.res.ColorStateList.valueOf(p.text)
-            scaleType = ImageView.ScaleType.CENTER_INSIDE
-            background = Ui.pressable(this@SettingsActivity, Ui.RADIUS_PILL)
-            isFocusable = true
-            contentDescription = "Back"
-            setOnClickListener { back() }
-        }, LinearLayout.LayoutParams(dp(48), dp(48)))
-        addView(TextView(this@SettingsActivity).apply {
-            text = when (current) {
-                Page.SHORTCUT -> if (draft?.original == null) "New shortcut" else "Edit shortcut"
-                Page.FILTER -> if (filterIsNew) "New filter" else "Edit filter"
-                Page.LIMIT -> limitId?.let { AppLimits.get(this@SettingsActivity).find(it) }?.name ?: current.title
-                else -> current.title
-            }
-            style(TextStyle.Title, p.text)
-            setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 22f)
-        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            marginStart = dp(Ui.SPACE_S)
-        })
-        // The app grid is tried out first, as on Pixel: it only changes when Apply is pressed.
-        if (current == Page.GRID) {
-            addView(View(this@SettingsActivity), LinearLayout.LayoutParams(0, 0, 1f))
-            addView(Components.pillButton(this@SettingsActivity, "Apply", p.accent, p.onAccent) {
-                gridPick?.let { prefs.homeSize = it }
-                gridPick = null
-                open(Page.HOME)
-            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)))
-        }
+    private lateinit var topBar: LinearLayout
+
+    /** Puts the page's main action at the top right, as on every screen. */
+    internal fun barAction(text: String, onClick: () -> Unit) {
+        topBar.addView(Components.actionButton(this, palette, text, onClick = onClick),
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)))
     }
+
+    /** The page's top bar: Back, the title, and on App grid the Apply button. */
+    private fun header(p: Palette) = Components.topBar(this, p, insets.top,
+        when (current) {
+            Page.SHORTCUT -> if (draft?.original == null) "New shortcut" else "Edit shortcut"
+            Page.FILTER -> if (filterIsNew) "New filter" else "Edit filter"
+            Page.LIMIT -> limitId?.let { AppLimits.get(this).find(it) }?.name ?: current.title
+            else -> current.title
+        },
+        // The app grid is tried out first, as on Pixel: it only changes when Apply is pressed.
+        action = if (current != Page.GRID) null else Components.actionButton(this, p, "Apply") {
+            gridPick?.let { prefs.homeSize = it }
+            gridPick = null
+            open(Page.HOME)
+        },
+    ) { back() }
 
     /** The app grid size picked on its page, until Apply (null: the one in use). */
     internal var gridPick: HomeSize? = null
