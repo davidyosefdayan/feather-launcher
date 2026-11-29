@@ -31,10 +31,13 @@ class Composer(var predictor: Predictor) {
     /** The word was swiped: it's the choices as a whole, and Delete takes all of it. */
     var isSwiped = false
         private set
+    /** Not a word but a mark from the 1 key: punctuation, symbols, emoji; taken whole too. */
+    var isSymbols = false
+        private set
 
     val isEmpty get() = slots.isEmpty()
     /** Which choice is the letters as typed (touch and abc), or -1 (T9, a swipe). */
-    val typedChoice get() = if (!isEmpty && !usesKeys && !isSwiped) 0 else -1
+    val typedChoice get() = if (!isEmpty && !usesKeys && !isSwiped && !isSymbols) 0 else -1
     val size get() = slots.size
     /** Whether any letter was typed with a number key in T9. */
     val usesKeys get() = slots.any { it.digit >= 0 }
@@ -55,7 +58,7 @@ class Composer(var predictor: Predictor) {
 
     fun removeLast() {
         if (slots.isEmpty()) return
-        if (isSwiped) return clear()
+        if (isSwiped || isSymbols) return clear()
         slots.removeAt(slots.lastIndex)
         typed.setLength(typed.length - 1)
         update()
@@ -69,6 +72,21 @@ class Composer(var predictor: Predictor) {
         picked = 0
         pickedByHand = false
         isSwiped = false
+        isSymbols = false
+    }
+
+    /**
+     * A mark from the 1 key: [marks] in order, the first picked. They're the choices, gone
+     * through with the 1 key or Left and Right; none of them is learned.
+     */
+    fun symbols(marks: List<String>) {
+        clear()
+        if (marks.isEmpty()) return
+        choices = marks
+        learnForms = marks.map { "" }
+        slots += Slot.letter(marks[0][0])
+        typed.append(marks[0][0])
+        isSymbols = true
     }
 
     /** A swiped word: [words] are what it could be, best first. Nothing if there are none. */
@@ -117,7 +135,7 @@ class Composer(var predictor: Predictor) {
     fun text(): String = when {
         slots.isEmpty() -> ""
         // Typed letter by letter: the letters themselves, until another choice is picked.
-        !usesKeys && !pickedByHand && !isSwiped -> literal
+        !usesKeys && !pickedByHand && !isSwiped && !isSymbols -> literal
         else -> choices.getOrNull(picked) ?: literal
     }
 

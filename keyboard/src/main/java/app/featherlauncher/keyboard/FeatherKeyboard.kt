@@ -251,7 +251,7 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
         if (numbersOnly) return null
         val holdForLanguage = settings.languages.size > 1 &&
             host?.hasHeldShortcut(this, KeyEvent.KEYCODE_POUND, currentInputEditorInfo?.packageName) != true
-        return if (holdForLanguage) "# changes mode, hold for language" else "# changes mode"
+        return if (holdForLanguage) "Press # for mode, hold for language" else "Press # to change mode"
     }
 
     // endregion
@@ -359,6 +359,8 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
 
     /** Starts a word if none is being typed: the word before it and its capitals. */
     private fun startWord() {
+        // A mark from the 1 key goes in as it is when a letter comes after it.
+        if (composer.isSymbols) finishWord()
         if (!composer.isEmpty) return
         nextWords = emptyList()
         lastCorrection = null
@@ -655,7 +657,7 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
                 }
             }
             KeyEvent.KEYCODE_0 -> space()
-            KeyEvent.KEYCODE_1 -> tap(1, PUNCTUATION, composing = true)
+            KeyEvent.KEYCODE_1 -> if (plain) tap(1, PUNCTUATION, composing = true) else symbolKey()
             else -> when {
                 mode == Mode.T9 && !plain -> {
                     finishTap()
@@ -665,6 +667,38 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
             }
         }
     }
+
+    /**
+     * The 1 key: everything that isn't a letter. The first press puts in a full stop and shows
+     * the rest in the bar: punctuation, then other symbols, then emoji. Pressing 1 again, or Right,
+     * goes to the next, as on Nokia phones; the next letter, 0 or OK puts it in.
+     */
+    private fun symbolKey() {
+        finishTap()
+        if (composer.isSymbols) {
+            composer.step(1)
+            showWord()
+            return
+        }
+        // One edit, so the app's report of the word going in doesn't clear the mark.
+        val ic = currentInputConnection
+        ic?.beginBatchEdit()
+        finishWord()
+        // After a word chosen from the bar, the mark goes before the space it got.
+        if (autoSpace) ic?.deleteSurroundingText(1, 0)
+        nextWords = emptyList()
+        composer.symbols(symbolMarks())
+        showWord()
+        ic?.endBatchEdit()
+    }
+
+    /** What the 1 key goes through: punctuation, symbols, then recent and common emoji. */
+    private fun symbolMarks(): List<String> {
+        val emoji = (RecentEmoji.list(this) + Emojis.categories.take(2).flatMap { it.emoji }).distinct().filter(glyphs::hasGlyph)
+        return SYMBOLS.map { it.toString() } + emoji
+    }
+
+    private val glyphs = android.graphics.Paint()
 
     private fun nextMode() {
         finishTap()
@@ -1037,6 +1071,8 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
         /** The most the cursor moves in one slide event. */
         private const val MAX_CURSOR_STEP = 64
         private const val PUNCTUATION = ".,?!'\"-()@/:;1"
+        /** The 1 key's marks before the emoji: punctuation first, as on Nokia phones, then symbols. */
+        private const val SYMBOLS = ".,?!'\"-()@/:;&*#%+=_<>[]{}\\|^~$€£₪§"
         private val PASSWORDS = setOf(
             InputType.TYPE_TEXT_VARIATION_PASSWORD, InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD,
             InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD,
