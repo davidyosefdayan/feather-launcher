@@ -97,13 +97,15 @@ class EmojiPanel(context: Context) : LinearLayout(context) {
 
         fun build(height: Int) {
             titleHeight = rowHeight * 0.5f
+            title.textSize = rowHeight * 0.28f
             cell = (height - titleHeight) / rows
             starts = FloatArray(categories.size)
             var x = cell * 0.25f
             categories.forEachIndexed { i, c ->
                 starts[i] = x
                 val columns = ceil(c.emoji.size / rows.toDouble()).toInt().coerceAtLeast(1)
-                x += maxOf(columns * cell, title.measureText(c.name) + cell) + cell * 0.4f
+                // As wide as its emoji or its name, whichever is wider, then the same gap for all.
+                x += maxOf(columns * cell, title.measureText(c.name) + cell * 0.1f) + cell * 0.4f
             }
             total = x.toInt()
             requestLayout()
