@@ -353,7 +353,7 @@ class WallpaperActivity : Activity() {
     /** A card's name under it, with a quieter line under that. */
     private fun captioned(card: View, title: String, subtitle: String) = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        addView(card, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(FEATURED_HEIGHT)))
+        addView(card, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, tall(FEATURED_WIDTH)))
         addView(TextView(this@WallpaperActivity).apply {
             text = title
             style(TextStyle.Label, palette.text)
@@ -406,7 +406,7 @@ class WallpaperActivity : Activity() {
         Thread {
             val place = ClockInfo(this).place()
             val sky = place?.let { Weather.at(it) {} }?.sky ?: Sky.PARTLY
-            val bitmap = WeatherScene.draw(dp(FEATURED_WIDTH), dp(FEATURED_HEIGHT), sky, WeatherWallpaper.timeOfDay(place))
+            val bitmap = WeatherScene.draw(dp(FEATURED_WIDTH), tall(FEATURED_WIDTH), sky, WeatherWallpaper.timeOfDay(place))
             main.post { picture.setImageBitmap(bitmap) }
         }.start()
         return card("Weather wallpaper") {
@@ -510,7 +510,7 @@ class WallpaperActivity : Activity() {
                 isFocusable = true
                 contentDescription = name
                 // Just big enough for the tile, so each is a few kilobytes.
-                val url = "https://picsum.photos/id/$id/${dp(TILE_WIDTH)}/${dp(TILE_HEIGHT)}"
+                val url = "https://picsum.photos/id/$id/${dp(TILE_WIDTH)}/${tall(TILE_WIDTH)}"
                 setTag(R.id.wallpaper_thumb, id)
                 thumbs.get(url)?.let(::setImageBitmap) ?: unloaded.add(this to url)
                 setOnClickListener { openPhoto(id, name) }
@@ -526,7 +526,7 @@ class WallpaperActivity : Activity() {
         addView(LinearLayout(this@WallpaperActivity).apply {
             orientation = LinearLayout.HORIZONTAL
             tiles.forEachIndexed { i, tile ->
-                addView(tile, LinearLayout.LayoutParams(dp(TILE_WIDTH), dp(TILE_HEIGHT)).apply { if (i > 0) marginStart = dp(Ui.SPACE_S) })
+                addView(tile, LinearLayout.LayoutParams(dp(TILE_WIDTH), tall(TILE_WIDTH)).apply { if (i > 0) marginStart = dp(Ui.SPACE_S) })
             }
         })
     }
@@ -539,7 +539,7 @@ class WallpaperActivity : Activity() {
             foreground = Ui.pressable(this@WallpaperActivity, Ui.RADIUS_M)
             isFocusable = true
             contentDescription = name
-            setImageBitmap(colorPicture(dp(TILE_WIDTH), dp(TILE_HEIGHT), stops))
+            setImageBitmap(colorPicture(dp(TILE_WIDTH), tall(TILE_WIDTH), stops))
             setOnClickListener {
                 val (w, h) = targetSize()
                 openPreview(colorPicture(w, h, stops), name, null)
@@ -999,6 +999,16 @@ class WallpaperActivity : Activity() {
     // region Pictures
 
     /** The size the wallpaper is set at: the screen's, in pixels. */
+    /**
+     * The height, in pixels, of a picture [width] dp wide with the screen's shape, so every
+     * picture in the gallery looks as it will on this phone: short on a 4:3 keypad phone, tall
+     * on a 20:9 one.
+     */
+    private fun tall(width: Int): Int {
+        val (w, h) = targetSize()
+        return dp(width) * h / w
+    }
+
     private fun targetSize(): Pair<Int, Int> {
         val m = resources.displayMetrics
         val bounds = windowManager.currentWindowMetrics.bounds
@@ -1068,7 +1078,7 @@ class WallpaperActivity : Activity() {
 
     /** A tile's picture, kept on the phone after the first time so the page opens with them already there. */
     private fun thumbnail(id: Int, url: String): Bitmap? {
-        val file = java.io.File(cacheDir, "wallpaper-thumbs/$id-${dp(TILE_WIDTH)}.jpg")
+        val file = java.io.File(cacheDir, "wallpaper-thumbs/$id-${dp(TILE_WIDTH)}x${tall(TILE_WIDTH)}.jpg")
         if (file.exists()) BitmapFactory.decodeFile(file.path)?.let { return it }
         val bytes = runCatching { open(url).inputStream.use { it.readBytes() } }.getOrNull() ?: return null
         runCatching {
@@ -1103,10 +1113,9 @@ class WallpaperActivity : Activity() {
         private const val WHERE_WIDTH = 104
         /** How far a wallpaper can be pinched in, times the size that just covers the screen. */
         private const val MAX_ZOOM = 3f
+        /** How wide the gallery's cards and pictures are, in dp; they're as tall as the screen's shape makes them ([tall]). */
         private const val FEATURED_WIDTH = 120
-        private const val FEATURED_HEIGHT = 210
         private const val TILE_WIDTH = 112
-        private const val TILE_HEIGHT = 200
 
         /**
          * Photos picked by hand from Picsum's Unsplash photos, by their Picsum id: nature,
