@@ -1518,9 +1518,10 @@ class HomeActivity : Activity(), HomeScreen.Host {
     ), rectOf(anchor))
 
     private fun categoryMenu(c: Categories.Item, tab: View) {
-        val items = listOf(
+        val items = listOfNotNull(
             MenuItem("Add category", R.drawable.ic_add) { newCategory(null) },
-            MenuItem("Move", R.drawable.ic_move) { moveCategoryWithKeys(c) },
+            // Moving with the arrow keys, for a menu opened from the keypad: a finger drags the tab.
+            MenuItem("Move", R.drawable.ic_move) { moveCategoryWithKeys(c) }.takeIf { !tab.isInTouchMode },
             MenuItem("Edit icon", R.drawable.ic_cat_category) { iconSheet(c) },
             MenuItem("Rename", R.drawable.ic_edit) {
                 overlays.showInput("Rename category", c.name, "Name") {
@@ -2170,9 +2171,10 @@ class HomeActivity : Activity(), HomeScreen.Host {
                     }.takeIf { !hidden },
                     MenuItem("Category: ${categories.find(categories.of(entry))?.name ?: ""}", R.drawable.ic_widgets) { categorySheet(entry) }
                         .takeIf { !hidden },
-                    // Apps keep an order you choose on their page.
+                    // Apps keep an order you choose on their page: moved with the arrow keys from the
+                    // keypad's menu, dragged with a finger.
                     MenuItem("Move", R.drawable.ic_move) { moveAppWithKeys(entry) }
-                        .takeIf { !searching && (showingHidden || prefs.drawerCategories && category == categories.of(entry)) },
+                        .takeIf { !row.isInTouchMode && !searching && (showingHidden || prefs.drawerCategories && category == categories.of(entry)) },
                     MenuItem(if (hidden) "Show in app list" else "Hide from app list",
                         if (hidden) R.drawable.ic_visibility else R.drawable.ic_visibility_off) {
                         prefs.setHidden(entry.key, !hidden)

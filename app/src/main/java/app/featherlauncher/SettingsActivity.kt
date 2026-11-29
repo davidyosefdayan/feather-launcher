@@ -510,7 +510,7 @@ class SettingsActivity : Activity() {
                 }
             },
         )))
-        content.addView(Components.footnote(this, p, "Hold a category tab or app for options. Drag to reorder, or choose Move to use the arrow keys."))
+        content.addView(Components.footnote(this, p, "Hold a category tab or app for options. Drag to reorder. On the keypad, choose Move and use the arrow keys."))
     }
 
     /** Which sections Smart Search shows. */
