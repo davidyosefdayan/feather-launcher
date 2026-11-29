@@ -82,6 +82,8 @@ class LauncherService : AccessibilityService() {
 
     /** Every key that's down right now, whether or not this service took it. */
     private val pressed = HashSet<Int>()
+    /** Numbers left to the lock screen but watched: one still down after the long press time does its shortcut as well. */
+    private val watched = HashMap<Int, Runnable>()
 
     override fun onKeyEvent(event: KeyEvent): Boolean {
         val code = event.keyCode
@@ -89,6 +91,7 @@ class LauncherService : AccessibilityService() {
         val others = pressed - code
         if (down) pressed += code else pressed -= code
         if (down && event.repeatCount == 0) owned -= code
+        if (!down) watched.remove(code)?.let(main::removeCallbacks)
         // While settings waits for a key to be pressed, every key goes there untouched.
         if (capturing && code !in owned) return false
         if (!down || event.repeatCount > 0) {
@@ -101,11 +104,14 @@ class LauncherService : AccessibilityService() {
         }
 
         // A first press: decide whether this key is ours.
-        // On the lock screen, only shortcuts for all apps work, and numbers type the PIN, held or
-        // not. Android is only asked about it when that could matter.
+        // On the lock screen, only shortcuts for all apps work, and numbers still type the PIN.
+        // Android is only asked about it when that could matter.
         val locked by lazy(LazyThreadSafetyMode.NONE) { getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked }
         val app by lazy(LazyThreadSafetyMode.NONE) { current.takeIf { !locked } }
         val home = HomeActivity.running?.takeIf { (current == packageName || current == null) && it.atHome() && !locked }
+        // While a text box is being typed in, numbers are the keyboard's, held or not: a T9 keyboard
+        // turns presses of a number into its letters, so it needs every one.
+        val typing by lazy(LazyThreadSafetyMode.NONE) { KeyShortcuts.isNumber(code) && isTyping() }
 
         // Two keys together. The first one has already done its usual thing; the second sets off the shortcut.
         for (other in others) {
@@ -126,7 +132,12 @@ class LauncherService : AccessibilityService() {
             // In other apps, a number that isn't held for a shortcut is the app's; that's known
             // without asking Android anything.
             if (home == null && !waking && KeyShortcuts.get(this).forKey(code, current, false).none { it.press == Press.LONG }) return false
-            if (locked) return false
+            if (locked) {
+                // The lock screen gets every number, to type the PIN: a key taken to time it can't
+                // be handed back. One that's held does its all-apps shortcut too.
+                KeyShortcuts.get(this).forKey(code, null, false).firstOrNull { it.press == Press.LONG }?.let { watch(code, it.action) }
+                return false
+            }
             // On the home screen, a number searches when pressed and does its shortcut (or offers
             // to set one) when held.
             if (home != null || waking) {
@@ -138,7 +149,7 @@ class LauncherService : AccessibilityService() {
         if (!KeyShortcuts.canUse(code)) return false
         val shortcuts = KeyShortcuts.get(this).forKey(code, current, home != null).ifEmpty { return false }
             .let { if (locked) KeyShortcuts.get(this).forKey(code, null, false) else it }
-        if (shortcuts.isEmpty()) return false
+        if (shortcuts.isEmpty() || typing) return false
         val short = shortcuts.firstOrNull { it.press == Press.SHORT }
         val long = shortcuts.firstOrNull { it.press == Press.LONG }
         val double = shortcuts.firstOrNull { it.press == Press.DOUBLE }
@@ -148,8 +159,8 @@ class LauncherService : AccessibilityService() {
             run(short!!.action)
             return true
         }
-        // Held back, a number, * or # gets typed for it afterwards; older Android can't do that in
-        // a password box, so there the key goes straight to the box.
+        // Held back, * or # gets typed for it afterwards; older Android can't do that in a password
+        // box, so there the key goes straight to the box.
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU && KeyShortcuts.typesInTextBoxes(code) && textBox()?.isPassword == true) return false
         owned += code
         // A second press while waiting for one is a double press.
@@ -184,6 +195,21 @@ class LauncherService : AccessibilityService() {
 
     private val pressActions = HashMap<Int, () -> Unit>()
 
+    /**
+     * Does [action] if [code], a number left to the lock screen, is still down when the long press
+     * time is up. Not if the phone was unlocked meanwhile: for a moment after the PIN is accepted
+     * Android still calls the phone locked, and a number held then has gone to the phone, whose
+     * own hold (speed dial) is already acting on it.
+     */
+    private fun watch(code: Int, action: KeyAction) {
+        val hold = Runnable {
+            watched.remove(code)
+            if (getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked) run(action)
+        }
+        watched.put(code, hold)?.let(main::removeCallbacks)
+        main.postDelayed(hold, android.view.ViewConfiguration.getLongPressTimeout().toLong())
+    }
+
     /** Runs [act] on the home screen as soon as it's ready for keys (it's waking), for up to a second and a half. */
     private fun whenReady(tries: Int = 0, act: (HomeActivity) -> Unit) {
         HomeActivity.running?.let { return act(it) }
@@ -195,6 +221,7 @@ class LauncherService : AccessibilityService() {
         holds.remove(code)?.let(main::removeCallbacks)
         pressActions.remove(code)
         singles.remove(code)?.let(main::removeCallbacks)
+        watched.remove(code)?.let(main::removeCallbacks)
         if (code in owned) held += code
     }
 
@@ -221,8 +248,9 @@ class LauncherService : AccessibilityService() {
 
     /**
      * The key's usual job, for a key held back to time it. Feather gets the key itself when it's
-     * in front (its search and app list type numbers too). A number pressed where there's
-     * nothing to type in can't be handed back, so it's lost; few apps use numbers outside text.
+     * in front (its search and app list type numbers too). A number can't be handed back, so
+     * it's lost; numbers are only held back where nothing is being typed, and few apps use them
+     * outside text.
      */
     private fun normalPress(code: Int, downTime: Long) {
         val home = HomeActivity.running
@@ -231,6 +259,14 @@ class LauncherService : AccessibilityService() {
     }
 
     private fun run(action: KeyAction) = KeyActionRunner.run(this, action, this)
+
+    /**
+     * Whether a text box is being typed in. Android 13 and newer tell the service when typing
+     * starts and ends; on 11 and 12 it looks for the box in focus.
+     */
+    private fun isTyping(): Boolean =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) inputMethod?.let { it.currentInputStarted && it.currentInputConnection != null } == true
+        else textBox() != null
 
     /**
      * The text box in focus, for Android 11 and 12, where the service can't be told about typing

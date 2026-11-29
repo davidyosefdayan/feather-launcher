@@ -92,7 +92,7 @@ class KeySettings(private val s: SettingsActivity) {
         content.addView(s.spacer())
         content.addView(Components.group(s, p, listOf(1, 2, 3, 4, 5, 6, 7, 8, 9, 0).map { digit -> digitRow(p, digit) }))
         content.addView(Components.footnote(s, p,
-            "Hold a number key to run its shortcut. A quick press still types the number, or searches on the home screen. On the lock screen, number keys only type your PIN."))
+            "Hold a number key to run its shortcut. On the home screen, a quick press searches. Number shortcuts don't run while you're typing in a text box."))
     }
 
     private fun digitRow(p: Palette, digit: Int) = LinearLayout(s).apply {
@@ -237,7 +237,7 @@ class KeySettings(private val s: SettingsActivity) {
         })
     }
 
-    /** What happens to the key's usual press, when that's worth knowing. */
+    /** What happens to the key's usual press, and where the shortcut doesn't run, when that's worth knowing. */
     private fun explain(draft: ShortcutDraft): String? {
         val key = draft.keyCode ?: return null
         val name = KeyShortcuts.keyName(key)
@@ -246,15 +246,22 @@ class KeySettings(private val s: SettingsActivity) {
             Scope.HOME -> "on the home screen"
             Scope.APP -> "in ${draft.app?.let(::packageLabel) ?: "that app"}"
         }
-        return when {
-            draft.keyCode2 != null -> "Press both keys at the same time. Each key still works as usual on its own."
-            KeyShortcuts.isNumber(key) -> "A quick press of $name still types it."
+        if (draft.keyCode2 != null) return "Press both keys at the same time. Each key still works as usual on its own."
+        val number = KeyShortcuts.isNumber(key)
+        val press = when {
+            number && draft.scope == Scope.ALL -> null
             draft.press == Press.SHORT -> "A quick press of $name does only this $where."
             draft.scope != Scope.ALL -> "Everywhere else, $name works as usual."
             KeyShortcuts.canRepeatNormalPress(key) -> "A quick press of $name still works as usual."
             KeyShortcuts.typesInTextBoxes(key) -> "A quick press of $name still types it in text boxes, but its other uses in apps won't work."
             else -> "In other apps, a quick press of $name will no longer perform its normal action. To preserve that action elsewhere, choose Home screen or One app."
         }
+        // The home screen has no text box.
+        val typing = when {
+            !number || draft.scope == Scope.HOME -> null
+            else -> "This shortcut doesn't run while you're typing in a text box."
+        }
+        return listOfNotNull(press, typing).joinToString(" ").ifEmpty { null }
     }
 
     private fun keyLabel(draft: ShortcutDraft): String? {
