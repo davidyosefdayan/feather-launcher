@@ -37,8 +37,8 @@ object DarkMode {
     /** Tinted icons are drawn in a light version of the accent color. */
     fun tint(context: Context, prefs: Prefs): Int = Palette.from(context, prefs.colorStyle, ThemeMode.DARK, prefs.accentColor).accent
 
-    /** How much to darken the home screen's wallpaper (0 to 1). */
-    fun wallpaperDim(context: Context, prefs: Prefs): Float = if (prefs.dimWallpaper && isNight(context)) 0.3f else 0f
+    /** How much to darken the home screen's wallpaper (0 to 1): when Feather is dark, like everything else of Feather's own. */
+    fun wallpaperDim(context: Context, prefs: Prefs): Float = if (prefs.dimWallpaper && isDarkTheme(context, prefs)) 0.3f else 0f
 
     /**
      * Feather 1.7 and earlier could switch between a light and a dark wallpaper with dark mode.
