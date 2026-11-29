@@ -16,6 +16,8 @@ class Predictor(
 ) {
     /** Names to suggest as words: contacts, and the like. Each is a single word. */
     @Volatile var names: List<String> = emptyList()
+    /** Emoji to offer beside the words they name. */
+    @Volatile var emoji: EmojiNames? = null
 
     private var ownCache: List<Pair<String, Int>>? = null
 

@@ -83,6 +83,21 @@ class Composer(var predictor: Predictor) {
             typed.append(c)
         }
         isSwiped = true
+        addEmoji()
+    }
+
+    /**
+     * An emoji for the word, as Gboard offers one ("pizza" 🍕), third in the choices so the
+     * words stay first. Choosing it puts it in place of the word; it isn't learned.
+     */
+    private fun addEmoji() {
+        val names = predictor.emoji ?: return
+        val emoji = listOfNotNull(choices.getOrNull(picked), literal.takeIf { !usesKeys }, choices.getOrNull(0))
+            .firstNotNullOfOrNull { names.forWord(it) } ?: return
+        if (emoji in choices) return
+        val at = minOf(2, choices.size)
+        choices = choices.toMutableList().apply { add(at, emoji) }
+        learnForms = learnForms.toMutableList().apply { add(at, "") }
     }
 
     /** Picks the choice at [index] by hand. */
@@ -132,6 +147,7 @@ class Composer(var predictor: Predictor) {
             choices = list.map { it.first }
             learnForms = list.map { it.second }
             picked = 0
+            addEmoji()
             return
         }
         // Typed letter by letter: the letters come first, then other words. Space puts in the
@@ -144,6 +160,7 @@ class Composer(var predictor: Predictor) {
         val isWord = predictor.isKnown(letters) || words.size > others.size
         val fix = others.firstOrNull()?.first?.takeIf { letterCount(it) == slots.size }
         picked = if (!isWord && fix != null && slots.size >= 2 && slots.any { it.touched }) 1 else 0
+        addEmoji()
     }
 
     private fun letterCount(word: String) = word.count { !Letters.isJoiner(it) }

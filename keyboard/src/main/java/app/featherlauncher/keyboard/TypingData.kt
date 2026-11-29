@@ -5,6 +5,7 @@ import android.os.Handler
 import android.os.Looper
 import app.featherlauncher.typing.Blocklist
 import app.featherlauncher.typing.Dictionary
+import app.featherlauncher.typing.EmojiNames
 import app.featherlauncher.typing.Language
 import app.featherlauncher.typing.Predictor
 import app.featherlauncher.typing.UserWords
@@ -39,8 +40,14 @@ object TypingData {
         }.getOrNull()
         val file = File(dir, "${language.code}.txt")
         val user = runCatching { UserWords.read(file.readText()) }.getOrElse { UserWords() }
-        withNames(Predictor(language, dictionary, user, blocklist(context)))
+        withNames(Predictor(language, dictionary, user, blocklist(context))).apply { emoji = emojiNames(context, language) }
     }
+
+    /** Emoji names for [language], to search and suggest by. Yiddish uses the Hebrew names. */
+    fun emojiNames(context: Context, language: Language): EmojiNames? = runCatching {
+        val code = if (language.code == "yi") "he" else language.code
+        EmojiNames(context.assets.open("emoji/$code.tsv").bufferedReader().use { it.readText() }, blocklist(context))
+    }.getOrNull()
 
     private var blocked: Blocklist? = null
 

@@ -57,6 +57,8 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
     private var emojiShown = false
     /** The tools are open in the suggestion bar. */
     private var toolsOpen = false
+    /** Searching emoji: what's been typed to search, or null when not searching. */
+    private var emojiSearch: StringBuilder? = null
     private lateinit var clipboard: RecentClip
 
     /** Voice typing: a space to put before what's heard, and a message for the bar after it stops. */
@@ -221,6 +223,9 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
             clip = if (keys && !composing && nextWords.isEmpty()) clipboard.recent() else null,
             message = if (voice.listening) "Speak now" else voiceMessage,
             rightToLeft = language.rightToLeft,
+            emojiOpen = keys && emojiShown,
+            search = emojiSearch?.toString(),
+            found = emojiSearch?.let { foundEmoji(it.toString()) }.orEmpty(),
         ))
         backKey.update(window, backDeletes())
     }
@@ -303,6 +308,7 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
         finishWord()
         emojiShown = false
         toolsOpen = false
+        emojiSearch = null
         backKey.unregister()
         super.onFinishInputView(finishingInput)
     }
@@ -399,9 +405,10 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
         if (composer.isEmpty) return null
         val (word, learnAs) = composer.finish()
         val literal = composer.literal
-        val corrected = !composer.usesKeys && !composer.isSwiped && word != literal
+        val corrected = !composer.usesKeys && !composer.isSwiped && word != literal && learnAs.isNotEmpty()
         currentInputConnection?.commitText(word, 1)
-        if (learning) {
+        // An emoji chosen in place of a word isn't learned.
+        if (learning && learnAs.isNotEmpty()) {
             composer.predictor.learn(learnAs, composer.previous)
             TypingData.changed()
         }
@@ -731,6 +738,7 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
     // region Touch
 
     override fun onLetter(c: Char, near: List<Pair<Char, Int>>) {
+        if (typeInSearch(c.toString())) return
         endVoice()
         toolsOpen = false
         cancelTapIfComposing()
@@ -747,12 +755,14 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
     }
 
     override fun onText(text: String) {
+        if (typeInSearch(text)) return
         endVoice()
         cancelTapIfComposing()
         typeText(text)
     }
 
     override fun onKey(kind: Key.Kind) {
+        if (typeInSearch(null, kind)) return
         endVoice()
         cancelTapIfComposing()
         when (kind) {
@@ -777,6 +787,7 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
      * words are offered with the best one in the box, as on Gboard.
      */
     override fun onSwipe(x: FloatArray, y: FloatArray, keys: KeyPositions) {
+        if (emojiSearch != null) return
         endVoice()
         cancelTapIfComposing()
         if (plain) return
@@ -835,6 +846,12 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
 
     override fun onChoice(index: Int) {
         val ic = currentInputConnection ?: return
+        emojiSearch?.let { query ->
+            val emoji = foundEmoji(query.toString()).getOrNull(index) ?: return
+            RecentEmoji.remember(this, emoji)
+            ic.commitText(emoji, 1)
+            return
+        }
         endVoice()
         if (!composer.isEmpty) {
             composer.pick(index)
@@ -881,7 +898,39 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
                 finishWord()
                 host?.openSettings(this)
             }
+            // Searching emoji: the letters come back to type with, and the emoji panel goes.
+            SuggestionBar.Tool.SEARCH -> {
+                finishWord()
+                emojiSearch = StringBuilder()
+                emojiShown = false
+                page = Layouts.Page.LETTERS
+                refresh()
+            }
+            SuggestionBar.Tool.BACK -> {
+                emojiSearch = null
+                emojiShown = true
+                refresh()
+            }
         }
+    }
+
+    /** Emoji for a search: recently used ones before anything's typed. */
+    private fun foundEmoji(query: String): List<String> =
+        if (query.isBlank()) RecentEmoji.list(this) else composer.predictor.emoji?.search(query).orEmpty()
+
+    /** While searching emoji, what's typed goes in the search. Returns true if it did. */
+    private fun typeInSearch(text: String?, kind: Key.Kind? = null): Boolean {
+        val query = emojiSearch ?: return false
+        when {
+            text != null -> query.append(text)
+            kind == Key.Kind.DELETE -> if (query.isNotEmpty()) query.setLength(query.length - 1)
+            kind == Key.Kind.SPACE -> query.append(' ')
+            kind == Key.Kind.ENTER -> return true.also { onTool(SuggestionBar.Tool.BACK) }
+            else -> return false
+        }
+        if (shift == TouchKeyboardView.Shift.ONCE) setShift(TouchKeyboardView.Shift.OFF)
+        showBar()
+        return true
     }
 
     /** The copied text in the bar was touched: it goes in, as if pasted. */

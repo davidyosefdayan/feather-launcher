@@ -21,10 +21,13 @@ import kotlin.math.roundToInt
  * hint. The words go in reading order (right to left in Hebrew), so Left and Right move the way
  * they point; arrows show there are more.
  *
+ * With the emoji showing: a box to search them. While searching, the bar is two rows: what's
+ * typed, and the emoji found, to touch.
+ *
  * During voice typing: a mic and what's happening.
  */
 class SuggestionBar(context: Context) : View(context) {
-    enum class Tool { MENU, EMOJI, VOICE, SETTINGS }
+    enum class Tool { MENU, EMOJI, VOICE, SETTINGS, SEARCH, BACK }
 
     interface Listener {
         fun onChoice(index: Int)
@@ -58,6 +61,11 @@ class SuggestionBar(context: Context) : View(context) {
         val clip: String? = null,
         /** Replaces everything: voice typing. */
         val message: String? = null,
+        /** The emoji are showing in place of the keys: a box to search them. */
+        val emojiOpen: Boolean = false,
+        /** Searching emoji: what's typed, and the emoji found. */
+        val search: String? = null,
+        val found: List<String> = emptyList(),
         val rightToLeft: Boolean = false,
     )
 
@@ -85,12 +93,14 @@ class SuggestionBar(context: Context) : View(context) {
 
     fun show(content: Content) {
         if (this.content == content) return
+        val rows = (content.search != null) != (this.content.search != null)
         this.content = content
+        if (rows) requestLayout()
         invalidate()
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), barHeight)
+        setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), barHeight * (if (content.search != null) 2 else 1))
     }
 
     private fun centerY(paint: Paint) = barHeight / 2f - (paint.descent() + paint.ascent()) / 2
@@ -98,7 +108,8 @@ class SuggestionBar(context: Context) : View(context) {
     private fun target(r: RectF, action: () -> Unit) { targets += r to action }
 
     override fun onDraw(canvas: Canvas) {
-        canvas.drawColor(colors.background)
+        fill.color = colors.background
+        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), fill)
         textPaint.textSize = barHeight * 0.42f
         statusPaint.textSize = barHeight * 0.32f
         targets.clear()
@@ -115,6 +126,8 @@ class SuggestionBar(context: Context) : View(context) {
             target(RectF(0f, 0f, width.toFloat(), h)) { l?.onMessage() }
             return
         }
+
+        if (c.search != null) return drawSearch(canvas, c.search, c.found)
 
         var left = 0f
         var right = width.toFloat()
@@ -146,6 +159,7 @@ class SuggestionBar(context: Context) : View(context) {
 
         when {
             c.toolsOpen -> drawTools(canvas, left, right)
+            c.emojiOpen -> drawSearchBox(canvas, left, right, null)
             c.choices.isNotEmpty() -> drawChoices(canvas, left, right)
             c.clip != null -> drawClip(canvas, left, right, c.clip)
             c.hint != null -> {
@@ -214,6 +228,81 @@ class SuggestionBar(context: Context) : View(context) {
     private fun label(word: String, typed: Boolean = false) = if (typed) "“$word”" else word
 
     private fun measure(text: String) = textPaint.measureText(text)
+
+    /**
+     * The search box: a magnifier and what's typed, or "Search emoji" before anything is. Touched,
+     * it starts the search.
+     */
+    private fun drawSearchBox(canvas: Canvas, left: Float, right: Float, query: String?) {
+        val h = barHeight.toFloat()
+        val r = RectF(left + pad * 0.5f, h * 0.14f, right - pad * 0.5f, h * 0.86f)
+        fill.color = colors.key
+        canvas.drawRoundRect(r, r.height() / 2, r.height() / 2, fill)
+        magnifier(canvas, r.left + h * 0.45f, r.centerY(), colors.textSecondary)
+        textPaint.textSize = barHeight * 0.36f
+        textPaint.typeface = Typeface.DEFAULT
+        textPaint.textAlign = Paint.Align.LEFT
+        val x = r.left + h * 0.85f
+        if (query.isNullOrEmpty()) {
+            textPaint.color = colors.textSecondary
+            canvas.drawText("Search emoji", x, centerY(textPaint), textPaint)
+        } else {
+            textPaint.color = colors.text
+            val shown = ellipsizeStart(query, r.right - x - pad)
+            canvas.drawText(shown, x, centerY(textPaint), textPaint)
+            // The cursor after what's typed.
+            val cx = x + textPaint.measureText(shown) + density * 2
+            fill.color = colors.accent
+            canvas.drawRect(cx, h * 0.3f, cx + density * 1.5f, h * 0.7f, fill)
+        }
+        textPaint.textAlign = Paint.Align.CENTER
+        if (query == null) target(r) { listener?.onTool(Tool.SEARCH) }
+    }
+
+    /** Searching: a way back and the search box on top, the emoji found below. */
+    private fun drawSearch(canvas: Canvas, query: String, found: List<String>) {
+        val h = barHeight.toFloat()
+        val back = RectF(0f, 0f, h * 1.2f, h)
+        arrowBack(canvas, back.centerX(), back.centerY(), colors.textSecondary)
+        target(back) { listener?.onTool(Tool.BACK) }
+        drawSearchBox(canvas, back.right, width.toFloat(), query)
+        val cell = h * 1.1f
+        textPaint.textSize = barHeight * 0.6f
+        textPaint.typeface = Typeface.DEFAULT
+        textPaint.color = colors.text
+        if (found.isEmpty() && query.isNotBlank()) {
+            textPaint.textSize = barHeight * 0.34f
+            textPaint.color = colors.textSecondary
+            canvas.drawText("No emoji found", width / 2f, h + centerY(textPaint), textPaint)
+            return
+        }
+        val count = minOf(found.size, (width / cell).toInt())
+        for (i in 0 until count) {
+            val r = RectF(i * cell, h, (i + 1) * cell, h * 2)
+            canvas.drawText(found[i], r.centerX(), h + centerY(textPaint), textPaint)
+            target(r) { listener?.onChoice(i) }
+        }
+    }
+
+    private fun ellipsizeStart(text: String, room: Float): String {
+        if (textPaint.measureText(text) <= room) return text
+        var start = 0
+        while (start < text.length - 1 && textPaint.measureText("…" + text.substring(start)) > room) start++
+        return "…" + text.substring(start)
+    }
+
+    private fun magnifier(canvas: Canvas, cx: Float, cy: Float, color: Int) {
+        iconPaint.color = color
+        canvas.drawCircle(cx - s * 0.2f, cy - s * 0.2f, s * 0.55f, iconPaint)
+        canvas.drawLine(cx + s * 0.2f, cy + s * 0.2f, cx + s * 0.7f, cy + s * 0.7f, iconPaint)
+    }
+
+    private fun arrowBack(canvas: Canvas, cx: Float, cy: Float, color: Int) {
+        iconPaint.color = color
+        canvas.drawLine(cx - s * 0.8f, cy, cx + s * 0.8f, cy, iconPaint)
+        canvas.drawLine(cx - s * 0.8f, cy, cx - s * 0.2f, cy - s * 0.6f, iconPaint)
+        canvas.drawLine(cx - s * 0.8f, cy, cx - s * 0.2f, cy + s * 0.6f, iconPaint)
+    }
 
     /** What was just copied, in a rounded chip with a clipboard, to paste. */
     private fun drawClip(canvas: Canvas, left: Float, right: Float, clip: String) {
@@ -304,7 +393,7 @@ class SuggestionBar(context: Context) : View(context) {
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (event.actionMasked != MotionEvent.ACTION_UP) return true
-        targets.firstOrNull { it.first.contains(event.x, event.y.coerceIn(0f, barHeight - 1f)) }?.second?.invoke()
+        targets.firstOrNull { it.first.contains(event.x, event.y.coerceIn(0f, height - 1f)) }?.second?.invoke()
         return true
     }
 }
