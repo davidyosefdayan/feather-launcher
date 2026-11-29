@@ -69,7 +69,7 @@ class KeyboardPage(private val s: SettingsActivity) {
         content.addView(s.spacer())
         val keypad = settings.keypadTyping
         content.addView(Components.group(s, p, listOf(
-            Components.toggleRow(s, p, R.drawable.ic_dialpad, "T9", keypad) {
+            Components.toggleRow(s, p, R.drawable.ic_dialpad, "T9 keypad", keypad) {
                 settings.keypadTyping = it
                 s.build()
             },
