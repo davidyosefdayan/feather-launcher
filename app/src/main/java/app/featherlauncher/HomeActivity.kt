@@ -97,7 +97,7 @@ class HomeActivity : Activity(), HomeScreen.Host {
         prefs = Prefs(this)
         shownNight = resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK
         palette = currentPalette()
-        Workspace.fitRows(this)
+        Workspace.fitGrid(this, prefs)
         repo = Launcher.repo(this)
         repo.setLook(DarkMode.iconLook(this, prefs), DarkMode.tint(this, prefs))
         launcherApps = getSystemService(LauncherApps::class.java)
@@ -311,6 +311,8 @@ class HomeActivity : Activity(), HomeScreen.Host {
         }
         repo.setShape(prefs.iconShape)
         applyDarkMode()
+        // The size setting or the dock changed in Settings.
+        if (Workspace.fitGrid(this, prefs)) homeScreen.regrid()
         homeScreen.bindAll()
         homeScreen.refreshWidgets()
         focusDockStart()

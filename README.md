@@ -70,7 +70,7 @@ adb install -r app/build/outputs/apk/release/app-release.apk
 
 The first time it opens, a short welcome sets it as your home screen and lets you choose how apps are arranged. Other permissions are only asked for when you turn on the feature that needs them (accessibility for App limits and key shortcuts, notification access for filters, contacts for search). Everything is optional.
 
-Requires Android 13 or later.
+Requires Android 11 or later.
 
 ### Feather Dev and betas
 

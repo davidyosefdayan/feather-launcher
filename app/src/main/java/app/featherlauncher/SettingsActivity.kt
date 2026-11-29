@@ -35,7 +35,7 @@ class SettingsActivity : Activity() {
 
     /** Each feature has its own page; the main page links to them. */
     enum class Page(val title: String) {
-        MAIN("Settings"), APPEARANCE("Appearance"), APP_LIST("App list"), CALENDAR("Calendar and times"), KEYS("Gestures and keys"), SEARCH("Search"),
+        MAIN("Settings"), APPEARANCE("Appearance"), HOME("Home screen"), GRID("App grid"), APP_LIST("App list"), CALENDAR("Calendar and times"), KEYS("Gestures and keys"), SEARCH("Search"),
         LIMITS("App limits"), LIMIT("App limit"), NOTIFICATIONS("Notifications"), HIDDEN("Hidden apps"), SHORTCUT("Shortcut"),
         FILTER("Filter"), NOTIFICATION_HISTORY("Hidden notifications"),
     }
@@ -201,6 +201,8 @@ class SettingsActivity : Activity() {
         when (current) {
             Page.MAIN -> main(p)
             Page.APPEARANCE -> appearance(p)
+            Page.HOME -> HomeSettings(this).build(p)
+            Page.GRID -> HomeSettings(this).buildGrid(p)
             Page.APP_LIST -> appList(p)
             Page.KEYS -> KeySettings(this).build(p)
             Page.SHORTCUT -> KeySettings(this).buildEditor(p)
@@ -251,7 +253,19 @@ class SettingsActivity : Activity() {
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             marginStart = dp(Ui.SPACE_S)
         })
+        // The app grid is tried out first, as on Pixel: it only changes when Apply is pressed.
+        if (current == Page.GRID) {
+            addView(View(this@SettingsActivity), LinearLayout.LayoutParams(0, 0, 1f))
+            addView(Components.pillButton(this@SettingsActivity, "Apply", p.accent, p.onAccent) {
+                gridPick?.let { prefs.homeSize = it }
+                gridPick = null
+                open(Page.HOME)
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)))
+        }
     }
+
+    /** The app grid size picked on its page, until Apply (null: the one in use). */
+    internal var gridPick: HomeSize? = null
 
     /** Back: takes a digit off the PIN pad, or closes what's open, or goes back a page. */
     private fun onBack() {
@@ -292,6 +306,10 @@ class SettingsActivity : Activity() {
                 open(Page.NOTIFICATIONS)
             }
             Page.LIMIT -> open(Page.LIMITS)
+            Page.GRID -> {
+                gridPick = null
+                open(Page.HOME)
+            }
             else -> open(Page.MAIN)
         }
     }
@@ -336,6 +354,7 @@ class SettingsActivity : Activity() {
                 chevron = true, inset = Ui.SPACE_L) {
                 startActivity(Intent(this, WallpaperActivity::class.java))
             },
+            pageRow(p, R.drawable.ic_home, Page.HOME, prefs.homeSize.label + if (prefs.showDock) "" else " · Dock off"),
             pageRow(p, R.drawable.ic_app_list, Page.APP_LIST,
                 "${if (prefs.drawerCategories) "Categories" else "All apps"} · ${if (prefs.drawerGrid) "Grid" else "List"}"),
             pageRow(p, R.drawable.ic_calendar, Page.CALENDAR, listOfNotNull(
@@ -409,9 +428,6 @@ class SettingsActivity : Activity() {
                     repo.setShape(prefs.iconShape)
                     build()
                 }
-            },
-            Components.toggleRow(this, p, R.drawable.ic_text_fields, "App names on the home screen", prefs.showLabels) {
-                prefs.showLabels = it
             },
             Components.toggleRow(this, p, R.drawable.ic_notification, "Notification badges", prefs.notificationBadges) {
                 prefs.notificationBadges = it

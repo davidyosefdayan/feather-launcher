@@ -73,6 +73,19 @@ class CellLayout(context: Context, attrs: AttributeSet? = null) : ViewGroup(cont
         set(value) {
             if (field != value) { field = value; requestLayout() }
         }
+    /** How much bigger the names are than [AppIconView.NAME_SP] (see [HomeGrid.nameScale]). */
+    var nameScale = 1f
+        set(value) {
+            if (field != value) {
+                field = value
+                namePaint.textSize = nameSize()
+                requestLayout()
+                invalidate()
+            }
+        }
+    /** A name's height (dp), as [AppIconView.LABEL_HEIGHT] to the size of the names. */
+    private val labelDp get() = kotlin.math.round(AppIconView.LABEL_HEIGHT * nameScale).toInt()
+    private fun nameSize() = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, AppIconView.NAME_SP * nameScale, resources.displayMetrics)
     /**
      * Room (px) above and below the page, up to the status bar and the dock, that counts
      * toward the gaps at its top and bottom: the gaps above the first row, between rows and
@@ -91,7 +104,7 @@ class CellLayout(context: Context, attrs: AttributeSet? = null) : ViewGroup(cont
 
     private val icon get() = Ui.dp(context, iconDp).toFloat()
     /** An icon's picture with its name under it (px). */
-    private val content get() = icon + if (names) Ui.dp(context, AppIconView.INSET + AppIconView.LABEL_HEIGHT) else 0
+    private val content get() = icon + if (names) Ui.dp(context, AppIconView.INSET + labelDp) else 0
 
     /** Center-to-center distance of columns. */
     val cellWidth: Float
@@ -160,7 +173,7 @@ class CellLayout(context: Context, attrs: AttributeSet? = null) : ViewGroup(cont
             val cell = cellRect(cells)
             val inset = Ui.dp(context, AppIconView.INSET)
             val top = (pictureTop(cells.top) - inset).roundToInt()
-            val name = if (names) Ui.dp(context, AppIconView.LABEL_HEIGHT) else 0
+            val name = if (names) Ui.dp(context, labelDp) else 0
             return Rect(cell.left, top, cell.right, (top + icon + 2 * inset + name).roundToInt())
         }
         return widgetRect(cells, child.getTag(R.id.home_bare) == true)
@@ -199,7 +212,7 @@ class CellLayout(context: Context, attrs: AttributeSet? = null) : ViewGroup(cont
     fun widgetRect(cells: Rect, bare: Boolean = false): Rect {
         val gap = Ui.dp(context, CardWidget.GAP).toFloat()
         val r = pictureRect(cells)
-        if (bare && names) r.bottom += Ui.dp(context, AppIconView.INSET + AppIconView.LABEL_HEIGHT)
+        if (bare && names) r.bottom += Ui.dp(context, AppIconView.INSET + labelDp)
         return Rect((r.left - gap).roundToInt(), (r.top - gap).roundToInt(), (r.right + gap).roundToInt(), (r.bottom + gap).roundToInt())
     }
 
@@ -208,7 +221,7 @@ class CellLayout(context: Context, attrs: AttributeSet? = null) : ViewGroup(cont
 
     // The names under widgets, just as the names under icons ([AppIconView]).
     private val namePaint = android.text.TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-        textSize = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, AppIconView.NAME_SP, resources.displayMetrics)
+        textSize = nameSize()
         color = 0xFFFFFFFF.toInt()
         setShadowLayer(Ui.dp(context, 3).toFloat(), 0f, Ui.dp(context, 1).toFloat(), 0x99000000.toInt())
     }
@@ -250,7 +263,7 @@ class CellLayout(context: Context, attrs: AttributeSet? = null) : ViewGroup(cont
         val text = android.text.TextUtils.ellipsize(name, namePaint, room, android.text.TextUtils.TruncateAt.END).toString()
         val m = namePaint.fontMetrics
         val top = child.bottom - gap + Ui.dp(context, AppIconView.INSET) + child.translationY
-        val baseline = top + (Ui.dp(context, AppIconView.LABEL_HEIGHT) - (m.descent - m.ascent)) / 2 - m.ascent
+        val baseline = top + (Ui.dp(context, labelDp) - (m.descent - m.ascent)) / 2 - m.ascent
         val x = child.left + child.width / 2f + child.translationX - namePaint.measureText(text) / 2
         namePaint.alpha = (child.alpha * 255).roundToInt()
         canvas.drawText(text, x, baseline, namePaint)
