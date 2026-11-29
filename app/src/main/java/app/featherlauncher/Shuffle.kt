@@ -65,7 +65,7 @@ object Shuffle {
     fun sourceName(prefs: Prefs) = when (source(prefs)) {
         Source.ALBUM -> prefs.shuffleAlbumName ?: "Album"
         Source.COLLECTION -> prefs.shuffleCollection!!
-        Source.PHOTOS -> "Chosen photos"
+        Source.PHOTOS -> "Selected photos"
     }
 
     /** The photos chosen one by one, in the order they were added. */

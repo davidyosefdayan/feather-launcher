@@ -66,6 +66,13 @@ class ShuffleActivity : Activity() {
     /** Photo Shuffle itself, the albums to choose from, or the selected photos. */
     private enum class Page { MAIN, ALBUMS, SELECTED }
     private var page = Page.MAIN
+    /** The page just left, so the keypad's focus goes back to the row that opened it. */
+    private var cameFrom: Page? = null
+    /** Takes the keypad's focus once the page is built (with a finger, nothing is focused). */
+    private var focusNext: View? = null
+
+    /** The view about to get the focus, in case the page is redrawn again before it does. */
+    private var focusPending: View? = null
 
     /** The phone's albums, read in the background. */
     private var albums: List<Shuffle.Album>? = null
@@ -141,6 +148,7 @@ class ShuffleActivity : Activity() {
                 build()
             }
             page != Page.MAIN -> {
+                cameFrom = page
                 page = Page.MAIN
                 scroll = null
                 build()
@@ -185,9 +193,10 @@ class ShuffleActivity : Activity() {
         }
     }
 
-    /** Shows what changed, unless the picker is open over the page. */
+    /** Shows what changed, unless the picker or a sheet is open over the page. */
     private fun rebuild() {
-        if (!isDestroyed && !picking) build()
+        // Not under an open sheet: rebuilding the page would close it.
+        if (!isDestroyed && !picking && !overlays.isShowing) build()
     }
 
     private fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
@@ -198,6 +207,8 @@ class ShuffleActivity : Activity() {
         if (picking) return buildPicker()
         val p = palette
         val scrollY = scroll?.scrollY ?: 0
+        // The keypad stays on the same item when the page is redrawn (say, once photos load).
+        val focusKey = (root.findFocus() ?: focusPending)?.tag as? String
         root.removeAllViews()
         unloaded.clear()
         val page = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -217,6 +228,14 @@ class ShuffleActivity : Activity() {
         }
         page.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         root.addView(page, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        val focus = focusNext ?: focusKey?.let { root.findViewWithTag<View>(it) }
+        focusPending = focus
+        focus?.post {
+            if (focusPending !== focus) return@post
+            focus.requestFocus()
+            focusPending = null
+        }
+        focusNext = null
     }
 
     /** How many photos it would go through (null: not read yet). */
@@ -286,7 +305,7 @@ class ShuffleActivity : Activity() {
 
         val chosen = Shuffle.photos(this)
         val albumName = prefs.shuffleAlbumName
-        content.addView(Components.group(this, p, listOfNotNull(
+        val rows = listOfNotNull(
             choiceRow("Album", source == Shuffle.Source.ALBUM,
                 when {
                     source == Shuffle.Source.ALBUM && album != null -> "$albumName · ${countText(album!!.size)}"
@@ -294,8 +313,9 @@ class ShuffleActivity : Activity() {
                     else -> "Choose an album"
                 },
                 if (source == Shuffle.Source.ALBUM) sourcePhotos().take(1) else emptyList(),
-            ) { openAlbums() },
-            choiceRow("Selected photos", source == Shuffle.Source.PHOTOS,
+            ) { openAlbums() }.apply { tag = "album" },
+            // With none yet, it isn't in use, whatever the setting says.
+            choiceRow("Selected photos", source == Shuffle.Source.PHOTOS && chosen.isNotEmpty(),
                 if (chosen.isEmpty()) "Pick the photos yourself" else countText(chosen.size),
                 chosen.take(2).map { f -> f.path to { fileThumb(f) } },
             ) {
@@ -309,11 +329,18 @@ class ShuffleActivity : Activity() {
                     scroll = null
                     build()
                 }
-            },
+            }.apply { tag = "selected" },
             // A collection is chosen in the wallpaper gallery; it shows here while it's in use.
             if (source != Shuffle.Source.COLLECTION) null else choiceRow("Collection", true,
                 "${prefs.shuffleCollection} · ${countText(count() ?: 0)}", sourcePhotos().take(1)) {},
-        )))
+        )
+        content.addView(Components.group(this, p, rows))
+        when (cameFrom) {
+            Page.ALBUMS -> focusNext = rows[0]
+            Page.SELECTED -> focusNext = rows[1]
+            else -> Unit
+        }
+        cameFrom = null
 
         content.addView(View(this), LinearLayout.LayoutParams(1, dp(Ui.SPACE_L)))
         content.addView(Components.group(this, p, listOfNotNull(
@@ -325,7 +352,7 @@ class ShuffleActivity : Activity() {
                     prefs.shuffleEvery = options[it]
                     build()
                 }
-            },
+            }.apply { tag = "frequency" },
             if (!prefs.shuffleOn) null else Components.row(this, p, R.drawable.ic_close, "Turn off Photo Shuffle", color = p.danger, inset = Ui.SPACE_L) {
                 CurrentWallpaper.keep(this)
                 Shuffle.stop(this)
@@ -344,6 +371,8 @@ class ShuffleActivity : Activity() {
         page = Page.ALBUMS
         scroll = null
         build()
+        // Access may have been turned on in the phone's settings since they were read.
+        if (albums.isNullOrEmpty()) readAlbums()
     }
 
     private var albumsAfterAsking = false
@@ -378,10 +407,13 @@ class ShuffleActivity : Activity() {
                                 Shuffle.useAlbum(this@ShuffleActivity, a.id, a.name)
                                 readAlbum()
                             }
+                            cameFrom = Page.ALBUMS
                             page = Page.MAIN
                             scroll = null
                             build()
                         }
+                        // The keypad starts on the album in use, or the first one.
+                        if (a != null && (a.id == inUse || (r == 0 && c == 0))) focusNext = cell
                         addView(cell, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { if (c > 0) marginStart = gap })
                     }
                 }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
@@ -395,8 +427,11 @@ class ShuffleActivity : Activity() {
     private fun albumCard(a: Shuffle.Album, on: Boolean, onClick: () -> Unit): View = LinearLayout(this).apply {
         val p = palette
         orientation = LinearLayout.VERTICAL
+        // Room under the name and count, so the keypad's focus ring doesn't touch them.
+        setPadding(0, 0, 0, dp(Ui.SPACE_S))
         foreground = Ui.pressable(this@ShuffleActivity, Ui.RADIUS_M)
         isFocusable = true
+        tag = "album:${a.id}"
         contentDescription = if (on) "${a.name}, ${countText(a.count)}, in use" else "${a.name}, ${countText(a.count)}"
         addView(SquareFrame(this@ShuffleActivity).apply {
             val picture = ImageView(this@ShuffleActivity).apply {
@@ -416,12 +451,12 @@ class ShuffleActivity : Activity() {
             style(TextStyle.Label, p.text)
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
-            setPadding(dp(2), dp(Ui.SPACE_S), 0, 0)
+            setPadding(dp(Ui.SPACE_S), dp(Ui.SPACE_S), dp(Ui.SPACE_S), 0)
         })
         addView(TextView(this@ShuffleActivity).apply {
             text = countText(a.count)
             style(TextStyle.Secondary, p.textSecondary)
-            setPadding(dp(2), dp(2), 0, 0)
+            setPadding(dp(Ui.SPACE_S), dp(2), dp(Ui.SPACE_S), 0)
         })
         setOnClickListener { onClick() }
     }
@@ -519,7 +554,12 @@ class ShuffleActivity : Activity() {
                 if (photo != null) {
                     val (key, load) = photo
                     thumbs.get(key)?.let(::setImageBitmap) ?: unloaded.add(this to { thumbs.get(key) ?: load()?.also { thumbs.put(key, it) } })
-                } else alpha = 0.6f
+                } else if (slot == 0) {
+                    // No photos yet: the shuffle sign on the front card.
+                    scaleType = ImageView.ScaleType.CENTER
+                    setImageResource(R.drawable.ic_shuffle)
+                    imageTintList = ColorStateList.valueOf(p.textTertiary)
+                }
                 scaleX = scale
                 scaleY = scale
                 rotation = slot * 5f
@@ -665,11 +705,32 @@ class ShuffleActivity : Activity() {
                 page = Page.ALBUMS
                 build()
             }
+            // Refused for good: Android won't ask again, so say where to turn it on.
+            albumsNext && !shouldShowRequestPermissionRationale(Shuffle.permissions().first()) -> accessSheet()
             add && Shuffle.canReadPhotos(this) -> openPicker()
             // Not allowed: the system's picker, which needs no access.
             add -> @Suppress("DEPRECATION") startActivityForResult(systemPicker(), REQUEST_ADD)
         }
         readAlbums()
+    }
+
+    /** Photo access is off and Android won't ask again: it's turned on in Feather's app info. */
+    private fun accessSheet() {
+        val p = palette
+        overlays.showSheet("Allow photo access", LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(Ui.SPACE_XL), 0, dp(Ui.SPACE_XL), dp(Ui.SPACE_L))
+            addView(TextView(this@ShuffleActivity).apply {
+                text = "To use an album, allow Feather to access your photos in its app info, under Permissions."
+                style(TextStyle.Body, p.textSecondary)
+            })
+            addView(Components.pillButton(this@ShuffleActivity, "Open app info", p.accent, p.onAccent) {
+                overlays.dismiss()
+                runCatching {
+                    startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
+                }
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)).apply { topMargin = dp(Ui.SPACE_L) })
+        })
     }
 
     private fun openPicker() {
