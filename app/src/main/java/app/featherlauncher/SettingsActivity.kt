@@ -432,12 +432,7 @@ class SettingsActivity : Activity() {
                     build()
                 }
             },
-            Components.toggleRow(this, p, R.drawable.ic_wallpaper, "Dim the wallpaper", prefs.dimWallpaper) {
-                prefs.dimWallpaper = it
-            },
         )))
-        content.addView(Components.footnote(this, p,
-            "Choose how app icons look and whether to dim the wallpaper."))
     }
 
     private fun lookName(look: IconLookSetting) = when (look) {

@@ -15,8 +15,8 @@ import java.io.File
  * another app set it and there's no picture to show.
  */
 object CurrentWallpaper {
-    /** [lock] and [home] are null when Feather has no picture of that screen. */
-    class State(val title: String, val detail: String?, val lock: Bitmap?, val home: Bitmap?)
+    /** [title] is null when the wallpaper has no name; [lock] and [home] when Feather has no picture of that screen. */
+    class State(val title: String?, val detail: String?, val lock: Bitmap?, val home: Bitmap?)
 
     private const val KEY_IDS = "current_wallpaper_ids"
     private const val KEY_LOCK = "current_wallpaper_lock"
@@ -29,17 +29,18 @@ object CurrentWallpaper {
 
     /**
      * The wallpaper in use, with pictures about [width] pixels wide, or null when Feather hasn't
-     * set one since it started keeping track. Reads files and may draw: not for the main thread.
+     * set one since it started keeping track, or another app set one after it. Reads files and may draw: not for the main thread.
      */
     fun read(context: Context, width: Int, height: Int): State? {
         automatic(context, width, height)?.let { return it }
         val sp = sp(context)
         val ids = sp.getString(KEY_IDS, null) ?: return null
-        if (ids != ids(context)) return State("Set from another app", "Feather can only show wallpapers that were set here.", null, null)
+        // Another app set it since: Feather has no picture of it.
+        if (ids != ids(context)) return null
         val lock = sp.getString(KEY_LOCK, null)
         val home = sp.getString(KEY_HOME, null)
         return State(
-            title = home ?: lock ?: "Wallpaper",
+            title = home ?: lock,
             detail = if (lock != null && home != null && lock != home) "Lock screen: $lock" else null,
             lock = small(file(context, true), width),
             home = small(file(context, false), width),
@@ -76,8 +77,9 @@ object CurrentWallpaper {
         val screen = context.resources.displayMetrics
         val state = runCatching { automatic(context, COPY_WIDTH, COPY_WIDTH * screen.heightPixels / screen.widthPixels) }.getOrNull() ?: return
         val picture = state.home ?: return
-        write(context, lock = true, picture, state.title)
-        write(context, lock = false, picture, state.title)
+        // The picture stays, but it's no longer Weather or Photo Shuffle: it has no name.
+        write(context, lock = true, picture, null)
+        write(context, lock = false, picture, null)
         sp(context).edit().putString(KEY_IDS, ids(context)).apply()
     }
 
@@ -94,7 +96,7 @@ object CurrentWallpaper {
         }
     }
 
-    private fun write(context: Context, lock: Boolean, picture: Bitmap, label: String) {
+    private fun write(context: Context, lock: Boolean, picture: Bitmap, label: String?) {
         val copy = if (picture.width <= COPY_WIDTH) picture
             else Bitmap.createScaledBitmap(picture, COPY_WIDTH, maxOf(1, picture.height * COPY_WIDTH / picture.width), true)
         file(context, lock).outputStream().use { copy.compress(Bitmap.CompressFormat.JPEG, 85, it) }
