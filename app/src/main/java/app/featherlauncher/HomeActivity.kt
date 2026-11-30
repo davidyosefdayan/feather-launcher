@@ -1555,12 +1555,28 @@ class HomeActivity : Activity(), HomeScreen.Host {
                 }
             },
         )
-        val remove = MenuItem("Remove", R.drawable.ic_delete, danger = true) {
-            categories.delete(c.id)
-            if (category == c.id) category = null
-            updateResults()
-        }
+        val remove = MenuItem("Remove", R.drawable.ic_delete, danger = true) { confirmRemoveCategory(c) }
         overlays.showMenu(c.name, listOf(items, listOf(remove)), rectOf(tab), iconRes = c.iconRes)
+    }
+
+    /** Removing a category can't be undone, so it's asked first, as deleting a page is. */
+    private fun confirmRemoveCategory(c: Categories.Item) {
+        val p = palette
+        val column = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(Ui.SPACE_XL), 0, dp(Ui.SPACE_XL), dp(Ui.SPACE_L))
+            addView(TextView(this@HomeActivity).apply {
+                text = "Its apps will stay in the app list."
+                style(TextStyle.Body, p.textSecondary)
+            })
+            addView(Components.pillButton(this@HomeActivity, "Remove", p.danger, p.onAccent) {
+                overlays.dismiss()
+                categories.delete(c.id)
+                if (category == c.id) category = null
+                updateResults()
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)).apply { topMargin = dp(Ui.SPACE_L) })
+        }
+        overlays.showSheet("Remove ${c.name}?", column)
     }
 
     /** A grid of icons to pick from for a category. */

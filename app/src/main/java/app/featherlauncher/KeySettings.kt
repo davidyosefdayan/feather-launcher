@@ -201,10 +201,7 @@ class KeySettings(private val s: SettingsActivity) {
 
         val asShortcut = key?.let { KeyShortcut(it, draft.press, draft.action ?: KeyAction(ActionType.FLASHLIGHT), draft.scope, draft.keyCode2, draft.app) }
         val conflict = asShortcut?.let { sc -> shortcuts.list.firstOrNull { it != draft.original && shortcuts.sameTrigger(it, sc) } }
-        if (conflict != null) {
-            content.addView(Components.footnote(s, p,
-                "${KeyShortcuts.describe(conflict)} already does ${KeyShortcuts.describe(conflict.action, ::appLabel).replaceFirstChar { it.lowercase() }} here. Saving replaces it."))
-        }
+        val replaces = conflict?.let { "${KeyShortcuts.describe(it)} is already set to ${KeyShortcuts.describe(it.action, ::appLabel)}." }
 
         val ready = key != null && draft.action != null && (draft.scope != Scope.APP || draft.app != null)
         s.barAction("Save") {
@@ -216,7 +213,9 @@ class KeySettings(private val s: SettingsActivity) {
                 }, Toast.LENGTH_SHORT).show()
                 return@barAction
             }
-            save(draft)
+            // Replacing another shortcut can't be undone, so it's asked first.
+            if (replaces != null) s.confirm("Replace shortcut?", replaces, "Replace", "Cancel") { save(draft) }
+            else save(draft)
         }
         if (draft.original != null) content.addView(LinearLayout(s).apply {
             orientation = LinearLayout.VERTICAL
@@ -229,8 +228,12 @@ class KeySettings(private val s: SettingsActivity) {
                     background = Ui.pressable(s, Ui.RADIUS_PILL)
                     isFocusable = true
                     setOnClickListener {
-                        shortcuts.remove(draft.original)
-                        s.closeEditor()
+                        val original = draft.original
+                        s.confirm("Delete shortcut?",
+                            "${KeyShortcuts.describe(original)} · ${KeyShortcuts.describe(original.action, ::appLabel)}", "Delete", "Cancel") {
+                            shortcuts.remove(original)
+                            s.closeEditor()
+                        }
                     }
                 }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, s.dp(48)).apply { topMargin = s.dp(Ui.SPACE_S) })
             }
