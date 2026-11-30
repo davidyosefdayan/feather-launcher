@@ -33,7 +33,7 @@ Every screen follows the same rules, so people find things in the same place eve
 - **Sheets and dialogs** keep their buttons at the bottom.
 - **Deleting or turning off** what a page is about is a red row at the end of the page (Delete shortcut, Turn off Photo Shuffle).
 - **Icons on rows** only where each row goes somewhere different: the main Settings page, Add rows, sheets of actions, and lists where the icon tells the items apart (the kind of shortcut). Rows inside a page about one thing have none, since there the icons would all look alike. Pass `0` as the icon.
-- **Ask for a permission when something needs it,** not before: a page shows the access row once there's a shortcut, limit or filter that won't work without it.
+- **Setup asks for every permission,** so everything works from the start. Anything skipped there is asked for where it's needed: a page shows the access row once there's a shortcut, limit or filter that won't work without it (like Contacts in Smart Search).
 - **Notes under rows** only when the screen can't explain itself. No warnings about what happens anyway.
 
 ## Trying your build

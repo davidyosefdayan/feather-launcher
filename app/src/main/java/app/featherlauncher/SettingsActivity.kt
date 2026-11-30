@@ -39,6 +39,7 @@ class SettingsActivity : Activity() {
         LIMITS("App limits"), LIMIT("App limit"), NOTIFICATIONS("Notifications"), HIDDEN("Hidden apps"), SHORTCUT("Shortcut"),
         FILTER("Filter"), NOTIFICATION_HISTORY("Hidden notifications"), KEYBOARD("Keyboard"), WORDS("Your words"), FEEDBACK("Send feedback"),
         FIND(SettingsSearch.HINT),
+        PERMISSIONS("Permissions"),
     }
 
     /** What's typed in Search settings, kept while the page is drawn again. */
@@ -208,10 +209,7 @@ class SettingsActivity : Activity() {
         // Default home app may have been changed in system settings. Not on opening, when it was just built.
         if (resumed && ::content.isInitialized) build()
         resumed = true
-        if (installWhenAllowed) {
-            installWhenAllowed = false
-            if (packageManager.canRequestPackageInstalls()) root.post { updatesSheet(installNow = true) }
-        }
+        if (Updates.get(this).takeInstallPermission()) root.post { updatesSheet(installNow = true) }
     }
 
     /** Draws the whole page from the current settings; called again after every change. */
@@ -263,6 +261,7 @@ class SettingsActivity : Activity() {
             Page.WORDS -> KeyboardPage(this).buildWords(p)
             Page.FEEDBACK -> FeedbackSettings(this).build(p)
             Page.FIND -> SettingsSearch(this).build(p)
+            Page.PERMISSIONS -> permissions(p)
         }
         // Back where it was before the first frame shows, so the rebuilt page doesn't flash at the top.
         scroll.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
@@ -427,6 +426,10 @@ class SettingsActivity : Activity() {
             content.addView(spacer())
             content.addView(Components.group(this, p, listOf(Setup.row(this, p, Setup.HOME))))
         }
+        Updates.get(this).available?.let { release ->
+            content.addView(spacer())
+            content.addView(updateCard(p, release))
+        }
         val limitsOn = AppLimits.get(this).limits.filter { it.enabled }
         val hiddenCount = prefs.hidden.size
         val keyCount = KeyShortcuts.get(this).list.size
@@ -479,6 +482,46 @@ class SettingsActivity : Activity() {
             gravity = Gravity.CENTER
             setPadding(0, dp(Ui.SPACE_S), 0, 0)
         })
+    }
+
+    /**
+     * At the top of Settings while an update is waiting, like the phone's own "System update
+     * available": the icon, the version, and Update, which starts it straight away.
+     */
+    private fun updateCard(p: Palette, release: Updates.Release): View = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        background = Ui.rounded(this@SettingsActivity, p.accentSurface, Components.GROUP_RADIUS)
+        foreground = Ui.pressable(this@SettingsActivity, Components.GROUP_RADIUS)
+        setPadding(dp(Ui.SPACE_L), dp(Ui.SPACE_L), dp(Ui.SPACE_L), dp(Ui.SPACE_L))
+        isFocusable = true
+        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            setMargins(dp(Ui.SPACE_L), 0, dp(Ui.SPACE_L), 0)
+        }
+        addView(android.widget.ImageView(this@SettingsActivity).apply {
+            setImageDrawable(getDrawable(R.mipmap.ic_launcher))
+            clipToOutline = true
+            background = Ui.rounded(this@SettingsActivity, 0, 12)
+        }, LinearLayout.LayoutParams(dp(44), dp(44)))
+        addView(LinearLayout(this@SettingsActivity).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(TextView(this@SettingsActivity).apply {
+                text = "Update available"
+                style(TextStyle.Label, p.text)
+            })
+            addView(TextView(this@SettingsActivity).apply {
+                text = "Feather Launcher ${release.version}"
+                style(TextStyle.Secondary, p.textSecondary)
+                setPadding(0, dp(2), 0, 0)
+            })
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+            marginStart = dp(Ui.SPACE_M)
+            marginEnd = dp(Ui.SPACE_S)
+        })
+        addView(Components.pillButton(this@SettingsActivity, "Update", p.accent, p.onAccent) { updatesSheet(installNow = true) }.apply {
+            isFocusable = false
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40)))
+        setOnClickListener { updatesSheet() }
     }
 
     private fun pageRow(p: Palette, page: Page, summary: String) =
@@ -744,6 +787,27 @@ class SettingsActivity : Activity() {
             "Search learns which results you pick after typing, to show them first and as the Top match. This stays on your phone."))
     }
 
+    /**
+     * Everything Feather can ask for, in one place: being the home app, which it needs, then each
+     * feature's permission, allowed or not, as the phone's own App permissions page splits them.
+     */
+    private fun permissions(p: Palette) {
+        content.addView(spacer())
+        content.addView(Components.group(this, p, listOf(
+            if (Setup.HOME.done(this)) Setup.allowedRow(this, p, Setup.HOME) else Setup.row(this, p, Setup.HOME))))
+        val (allowed, notAllowed) = (Setup.items - Setup.HOME).partition { it.done(this) }
+        if (notAllowed.isNotEmpty()) {
+            content.addView(heading(p, "Not allowed"))
+            content.addView(spacer())
+            content.addView(Components.group(this, p, notAllowed.map { Setup.row(this, p, it) }))
+        }
+        if (allowed.isNotEmpty()) {
+            content.addView(heading(p, "Allowed"))
+            content.addView(spacer())
+            content.addView(Components.group(this, p, allowed.map { Setup.allowedRow(this, p, it) }))
+        }
+    }
+
     /** Hidden apps, listed here so they can be brought back, and the PIN that guards them. */
     private fun hidden(p: Palette) {
         content.addView(spacer())
@@ -768,24 +832,34 @@ class SettingsActivity : Activity() {
         content.addView(Components.footnote(this, p, "Hidden apps stay out of the app list and search. Open them from the app list's menu."))
     }
 
+    /**
+     * The app itself: backup, updates, what it's allowed, and the phone's settings; then help.
+     * Being the home app is on the Permissions page (and at the top of Settings while it isn't).
+     */
     private fun system(p: Palette) {
         content.addView(spacer())
-        val isDefault = packageManager.resolveActivity(
-            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), PackageManager.MATCH_DEFAULT_ONLY,
-        )?.activityInfo?.packageName == packageName
         content.addView(Components.group(this, p, listOf(
-            Components.row(this, p, SettingsIndex.iconOf(Page.MAIN, "default_home"), "Default home app",
-                if (isDefault) getString(R.string.app_name) else "Another app", chevron = true, inset = Ui.SPACE_L) {
-                startSafely(Intent(Settings.ACTION_HOME_SETTINGS))
-            },
             Components.row(this, p, SettingsIndex.iconOf(Page.MAIN, "backup"), "Backup and restore", chevron = true, inset = Ui.SPACE_L) { backupSheet() },
             Updates.get(this).available.let { release ->
                 Components.row(this, p, SettingsIndex.iconOf(Page.MAIN, "updates"), "Updates",
-                    if (release != null) "${release.version} available" else "Version ${Updates.get(this).currentVersion}",
-                    chevron = true, inset = Ui.SPACE_L) { updatesSheet() }
+                    // Where updates stand; the version itself is under the logo at the bottom.
+                    when {
+                        release != null -> "${release.version} available"
+                        Updates.get(this).lastChecked > 0 -> "Up to date"
+                        else -> null
+                    },
+                    chevron = true, inset = Ui.SPACE_L, trailing = release?.let { Components.dot(this, p.accent) }) { updatesSheet() }
             },
+            Components.row(this, p, SettingsIndex.iconOf(Page.PERMISSIONS), "Permissions", subtitle = Setup.summary(this),
+                chevron = true, inset = Ui.SPACE_L) { open(Page.PERMISSIONS) },
             Components.row(this, p, SettingsIndex.iconOf(Page.MAIN, "phone_settings"), "Phone settings", chevron = true, inset = Ui.SPACE_L) {
                 startSafely(Intent(Settings.ACTION_SETTINGS))
+            },
+        )))
+        content.addView(spacer())
+        content.addView(Components.group(this, p, listOf(
+            Components.row(this, p, SettingsIndex.iconOf(Page.MAIN, "setup"), "Run setup again", chevron = true, inset = Ui.SPACE_L) {
+                OnboardingActivity.start(this)
             },
             Components.row(this, p, SettingsIndex.iconOf(Page.FEEDBACK), "Send feedback", chevron = true, inset = Ui.SPACE_L) {
                 feedbackFocus = true
@@ -794,113 +868,153 @@ class SettingsActivity : Activity() {
         )))
     }
 
-    /**
-     * The newest version and what's new in it, with a button to install it; or, when this is the
-     * newest one known, a button to check again.
-     */
-    /** Sent to Android's "install unknown apps" switch; coming back carries on with the install. */
-    private var installWhenAllowed = false
+    /** Asked for notifications from the Updates sheet: it opens again once that's answered. */
+    private var reopenUpdates = false
 
+    /** Stops the open Updates sheet following the download, once it closes. */
+    private var unwatchUpdate: (() -> Unit)? = null
+
+    /**
+     * The newest version and what's new in it, with a button to update; or, when this is the
+     * newest one known, when it was last checked and a button to check again.
+     */
     private fun updatesSheet(installNow: Boolean = false) {
         val p = palette
         val updates = Updates.get(this)
         val release = updates.available
-        val status = TextView(this).apply {
-            style(TextStyle.Secondary, p.textSecondary)
-            setPadding(dp(Ui.SPACE_XL), 0, dp(Ui.SPACE_XL), dp(Ui.SPACE_M))
-            visibility = View.GONE
-        }
-        fun say(text: String) {
-            status.text = text
-            status.visibility = View.VISIBLE
-        }
         val column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(0, 0, 0, dp(Ui.SPACE_M))
+            setPadding(0, 0, 0, dp(Ui.SPACE_L))
         }
         if (updates.isDev) {
+            column.addView(UpdateViews.header(this, p, "Feather Dev ${updates.currentVersion}", "A test build"))
             column.addView(TextView(this).apply {
-                text = "This is Feather Dev, a test build. It doesn't update itself: install a newer Dev build over it."
+                text = "Feather Dev doesn't update itself. To get a newer test build, install it over this one."
                 style(TextStyle.Body, p.text)
                 setPadding(dp(Ui.SPACE_XL), 0, dp(Ui.SPACE_XL), dp(Ui.SPACE_L))
             })
-            overlays.showSheet("Updates", column)
+            overlays.showSheet(null, column)
             return
         }
-        fun check() {
-            say("Checking…")
-            updates.check { ok ->
-                when {
-                    !ok -> say("Couldn't check. Make sure you're online and try again.")
-                    updates.available == null && release == null -> say("You have the newest version.")
-                    else -> {
-                        overlays.dismiss()
-                        build()
-                        updatesSheet()
+        fun betaSwitch(after: () -> Unit) {
+            column.addView(Components.toggleRow(this, p, 0, "Get beta updates", updates.betas) {
+                updates.betas = it
+                after()
+            }.apply { setPadding(dp(Ui.SPACE_XL), 0, dp(Ui.SPACE_L), 0) })
+            column.addView(Components.footnote(this, p, "Betas are test builds of what's coming next, made after every change. They can have bugs.").apply {
+                setPadding(dp(Ui.SPACE_XL), 0, dp(Ui.SPACE_XL), dp(Ui.SPACE_S))
+            })
+        }
+        if (release == null) {
+            val header = UpdateViews.header(this, p, "Feather Launcher ${updates.currentVersion}", "You have the newest version")
+            column.addView(header)
+            val checked = TextView(this).apply {
+                style(TextStyle.Secondary, p.textTertiary)
+                setPadding(dp(Ui.SPACE_XL), 0, dp(Ui.SPACE_XL), dp(Ui.SPACE_M))
+            }
+            fun showChecked() {
+                val at = updates.lastChecked
+                checked.text = if (at == 0L) "Feather Launcher checks for updates once a day." else "Last checked " + whenChecked(at)
+            }
+            showChecked()
+            column.addView(checked)
+            // Android 13 and newer only show the update notification once it's allowed.
+            Setup.UPDATE_NOTIFICATIONS?.takeIf { !it.done(this) }?.let { item ->
+                column.addView(Components.group(this, p, listOf(Setup.row(this, p, item) { reopenUpdates = true })).apply {
+                    (layoutParams as LinearLayout.LayoutParams).bottomMargin = dp(Ui.SPACE_S)
+                })
+            }
+            lateinit var check: () -> Unit
+            betaSwitch { check() }
+            val button = Components.pillButton(this, "Check for updates", p.accent, p.onAccent) { check() }.apply {
+                setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 16f)
+            }
+            check = {
+                UpdateViews.setSubtitle(header, "Checking…", p.textSecondary)
+                updates.check { ok ->
+                    when {
+                        !ok -> UpdateViews.setSubtitle(header, "Couldn't check. Make sure you're online and try again.", p.danger)
+                        updates.available == null -> {
+                            UpdateViews.setSubtitle(header, "You have the newest version", p.textSecondary)
+                            showChecked()
+                        }
+                        else -> {
+                            overlays.dismiss()
+                            build()
+                            updatesSheet()
+                        }
                     }
                 }
             }
-        }
-        fun addBetaSwitch() {
-            column.addView(Components.toggleRow(this, p, R.drawable.ic_set_code, "Get beta updates", updates.betas) {
-                updates.betas = it
-                check()
-            })
-            column.addView(Components.footnote(this, p,
-                "Betas are test builds of what's coming next, made after every change. They can have bugs."))
-        }
-        if (release == null) {
-            column.addView(TextView(this).apply {
-                text = "You have version ${updates.currentVersion}."
-                style(TextStyle.Body, p.text)
-                setPadding(dp(Ui.SPACE_XL), 0, dp(Ui.SPACE_XL), dp(Ui.SPACE_M))
-            })
-            column.addView(status)
-            column.addView(Components.row(this, p, R.drawable.ic_refresh, "Check for updates", color = p.accent) { check() })
-            addBetaSwitch()
-            overlays.showSheet("Updates", column)
+            column.addView(button, UpdateViews.buttonParams(this))
+            overlays.showSheet(null, column)
+            column.post { button.requestFocus() }
             return
         }
-        // Long notes scroll in their own space, so all of them can be read and the button below
-        // always fits.
-        val notesHeight = resources.displayMetrics.heightPixels * 45 / 100
-        val notes = object : ScrollView(this) {
-            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) =
-                super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(notesHeight, MeasureSpec.AT_MOST))
-        }.apply {
-            isVerticalScrollBarEnabled = false
-            isVerticalFadingEdgeEnabled = true
-            setFadingEdgeLength(dp(Ui.SPACE_XL))
-            addView(TextView(this@SettingsActivity).apply {
-                text = release.notes.ifBlank { "A new version of Feather Launcher." }
-                style(TextStyle.Body, p.text)
-                setPadding(dp(Ui.SPACE_XL), 0, dp(Ui.SPACE_XL), dp(Ui.SPACE_M))
-            })
-        }
+
+        val size = if (release.size > 0) " · " + UpdateViews.size(release.size) else ""
+        column.addView(UpdateViews.header(this, p, "Feather Launcher ${release.version}", "Update available$size"))
+        column.addView(UpdateViews.sectionTitle(this, p,
+            if (release.history.size > 1) "What's new since ${updates.currentVersion}" else "What's new"))
+        val notes = UpdateViews.scrollingNotes(this, p, release.history, resources.displayMetrics.heightPixels * 40 / 100)
         column.addView(notes)
-        column.addView(status)
-        lateinit var installRow: View
+        // Before the first update, what Android is about to ask; afterwards, why it stopped.
+        val hint = UpdateViews.hint(this, p, R.drawable.ic_info,
+            "Android will ask you to allow Feather Launcher to install apps. Turn on Allow from this source, then go back.")
+        column.addView(hint)
+        fun showHint(state: Updates.State) {
+            val failed = state as? Updates.State.Failed
+            hint.visibility = if (failed != null || !packageManager.canRequestPackageInstalls()) View.VISIBLE else View.GONE
+            (hint as LinearLayout).getChildAt(0).let { (it as ImageView).imageTintList = android.content.res.ColorStateList.valueOf(if (failed != null) p.danger else p.textSecondary) }
+            hint.findViewWithTag<TextView>(UpdateViews.HINT).apply {
+                text = failed?.reason ?: "Android will ask you to allow Feather Launcher to install apps. Turn on Allow from this source, then go back."
+                setTextColor(if (failed != null) p.danger else p.textSecondary)
+            }
+        }
+        // A beta can be turned off from the sheet that offers it.
+        if (release.code > 0) betaSwitch {
+            overlays.dismiss()
+            updates.check { build() }
+        }
         fun install() {
             if (updates.busy) return
             // Android asks once whether Feather Launcher may install apps.
             if (!packageManager.canRequestPackageInstalls()) {
-                installWhenAllowed = true
+                updates.waitForInstallPermission()
                 startSafely(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, android.net.Uri.parse("package:$packageName")))
                 return
             }
-            // The progress takes the button's place while it downloads; it comes back to try again.
-            installRow.visibility = View.GONE
-            say("Downloading…")
-            updates.install(release, progress = { say("Downloading… $it%") }, failed = {
-                say(it)
-                installRow.visibility = View.VISIBLE
-            })
+            // After a failed try, the release is looked up again first, in case its file changed.
+            if (updates.state is Updates.State.Failed) updates.check { updates.install(updates.available ?: release) }
+            else updates.install(release)
         }
-        installRow = Components.row(this, p, R.drawable.ic_arrow_downward, "Install ${release.version}", color = p.accent) { install() }
-        column.addView(installRow)
-        addBetaSwitch()
-        overlays.showSheet("Feather Launcher ${release.version}", column, scrollable = notes)
+        val button = UpdateViews.Button(this, p, "Update") { install() }
+        column.addView(button, UpdateViews.buttonParams(this))
+        showHint(updates.state)
+        unwatchUpdate?.invoke()
+        unwatchUpdate = updates.watch { state ->
+            button.show(state)
+            showHint(state)
+        }
+        overlays.showSheet(null, column, scrollable = notes) {
+            unwatchUpdate?.invoke()
+            unwatchUpdate = null
+        }
+        // The keypad starts on Update; Up goes to the notes to scroll them.
+        column.post { button.requestFocus() }
         if (installNow) install()
+    }
+
+    /** "today at 7:05 PM", "yesterday at 7:05 PM", or the date. */
+    private fun whenChecked(at: Long): String {
+        val time = android.text.format.DateFormat.getTimeFormat(this).format(java.util.Date(at))
+        val days = (java.time.LocalDate.now().toEpochDay() -
+            java.time.Instant.ofEpochMilli(at).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toEpochDay())
+        return when (days) {
+            0L -> "today at $time"
+            1L -> "yesterday at $time"
+            else -> "on " + android.text.format.DateFormat.getMediumDateFormat(this).format(java.util.Date(at))
+        }
     }
 
     /** Save everything to a file, or bring it back from one (another phone, or after a reset). */
@@ -1006,6 +1120,10 @@ class SettingsActivity : Activity() {
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         build()
+        if (reopenUpdates) {
+            reopenUpdates = false
+            root.post { updatesSheet() }
+        }
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
