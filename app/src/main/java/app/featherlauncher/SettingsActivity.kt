@@ -393,8 +393,9 @@ class SettingsActivity : Activity() {
     private fun appearance(p: Palette) {
         content.addView(spacer())
         val shape = prefs.iconShape
+        val look = prefs.iconLook
         content.addView(Components.group(this, p, listOf(
-            Components.row(this, p, R.drawable.ic_theme, "Theme", prefs.themeMode.label, chevron = true, inset = Ui.SPACE_L) {
+            Components.row(this, p, 0, "Theme", prefs.themeMode.label, chevron = true, inset = Ui.SPACE_L) {
                 val pictures = listOf(OptionPicture.Kind.THEME_PHONE, OptionPicture.Kind.THEME_LIGHT, OptionPicture.Kind.THEME_DARK)
                 Components.choiceSheet(this, p, overlays, "Theme", ThemeMode.entries.mapIndexed { i, mode -> mode.label to OptionPicture(this, pictures[i], p) },
                     prefs.themeMode.ordinal, previewSize = PICTURE) {
@@ -402,14 +403,14 @@ class SettingsActivity : Activity() {
                     build()
                 }
             },
-            Components.row(this, p, R.drawable.ic_palette, "Accent color",
+            Components.row(this, p, 0, "Accent color",
                 accentName(), chevron = true, inset = Ui.SPACE_L,
                 trailing = Components.dot(this, p.accent)) { accentSheet() },
         )))
         content.addView(heading(p, "Icons"))
         content.addView(spacer())
         content.addView(Components.group(this, p, listOf(
-            Components.row(this, p, R.drawable.ic_shape, "Icon shape", shape.label, chevron = true, inset = Ui.SPACE_L,
+            Components.row(this, p, 0, "Icon shape", shape.label, chevron = true, inset = Ui.SPACE_L,
                 trailing = Components.shapeGlyph(this, shape, p.textSecondary)) {
                 Components.choiceSheet(this, p, overlays, "Icon shape",
                     IconShape.entries.map { it.label to Components.shapeGlyph(this, it, p.textSecondary) }, shape.ordinal) {
@@ -418,26 +419,19 @@ class SettingsActivity : Activity() {
                     build()
                 }
             },
-            Components.toggleRow(this, p, R.drawable.ic_notification, "Notification badges", prefs.notificationBadges) {
-                prefs.notificationBadges = it
-                // Badges come from notification access; turning them on is the moment to ask for it.
-                if (it && !NotificationService.isEnabled(this)) Setup.NOTIFICATIONS.start(this)
-            },
-        )))
-        content.addView(Components.footnote(this, p,
-            "A red badge shows how many notifications an app has. Needs notification access."))
-
-        content.addView(heading(p, "Dark mode"))
-        content.addView(spacer())
-        val look = prefs.iconLook
-        content.addView(Components.group(this, p, listOf(
-            Components.row(this, p, R.drawable.ic_moon, "App icons", look.label, chevron = true, inset = Ui.SPACE_L,
+            // Light, dark or tinted, or following the theme.
+            Components.row(this, p, 0, "Icon style", look.label, chevron = true, inset = Ui.SPACE_L,
                 trailing = lookSample(look)) {
-                Components.choiceSheet(this, p, overlays, "App icons",
+                Components.choiceSheet(this, p, overlays, "Icon style",
                     IconLookSetting.entries.map { lookName(it) to lookSample(it) }, look.ordinal) {
                     prefs.iconLook = IconLookSetting.entries[it]
                     build()
                 }
+            },
+            Components.toggleRow(this, p, 0, "Notification badges", prefs.notificationBadges) {
+                prefs.notificationBadges = it
+                // Badges come from notification access; turning them on is the moment to ask for it.
+                if (it && !NotificationService.isEnabled(this)) Setup.NOTIFICATIONS.start(this)
             },
         )))
     }
@@ -591,7 +585,7 @@ class SettingsActivity : Activity() {
         val styles = listOf("Categories", "All apps")
         val layouts = listOf("Grid", "List")
         content.addView(Components.group(this, p, listOf(
-            Components.row(this, p, R.drawable.ic_list_style, "Style", styles[if (prefs.drawerCategories) 0 else 1],
+            Components.row(this, p, 0, "Style", styles[if (prefs.drawerCategories) 0 else 1],
                 chevron = true, inset = Ui.SPACE_L) {
                 val pictures = listOf(OptionPicture.Kind.CATEGORIES, OptionPicture.Kind.ALL_APPS)
                 Components.choiceSheet(this, p, overlays, "App list style", styles.mapIndexed { i, it -> it to OptionPicture(this, pictures[i], p) },
@@ -600,7 +594,7 @@ class SettingsActivity : Activity() {
                     build()
                 }
             },
-            Components.row(this, p, R.drawable.ic_grid, "Show apps as", layouts[if (prefs.drawerGrid) 0 else 1],
+            Components.row(this, p, 0, "Show apps as", layouts[if (prefs.drawerGrid) 0 else 1],
                 chevron = true, inset = Ui.SPACE_L) {
                 val pictures = listOf(OptionPicture.Kind.GRID, OptionPicture.Kind.LIST)
                 Components.choiceSheet(this, p, overlays, "Show apps as", layouts.mapIndexed { i, it -> it to OptionPicture(this, pictures[i], p) },
@@ -618,7 +612,7 @@ class SettingsActivity : Activity() {
         content.addView(heading(p, "Show in results"))
         content.addView(spacer())
         content.addView(Components.group(this, p, SearchSection.entries.map { section ->
-            Components.toggleRow(this, p, section.icon, section.title, prefs.searchShows(section)) {
+            Components.toggleRow(this, p, 0, section.title, prefs.searchShows(section)) {
                 prefs.setSearchShows(section, it)
                 build()
             }
@@ -631,7 +625,7 @@ class SettingsActivity : Activity() {
         content.addView(spacer())
         val history = SearchHistory.get(this)
         content.addView(Components.group(this, p, listOf(
-            Components.row(this, p, R.drawable.ic_history, "Clear search history", if (history.isEmpty) "Empty" else null, inset = Ui.SPACE_L) {
+            Components.row(this, p, 0, "Clear search history", if (history.isEmpty) "Empty" else null, inset = Ui.SPACE_L) {
                 if (!history.isEmpty) confirm("Clear search history?", "Search forgets which results you picked after typing. Top match starts learning again.",
                     "Clear", "Cancel") {
                     history.clear()
@@ -647,10 +641,10 @@ class SettingsActivity : Activity() {
     private fun hidden(p: Palette) {
         content.addView(spacer())
         content.addView(Components.group(this, p, listOf(
-            Components.row(this, p, R.drawable.ic_lock, "PIN", if (prefs.hiddenPin == null) "Off" else "On",
+            Components.row(this, p, 0, "PIN", if (prefs.hiddenPin == null) "Off" else "On",
                 chevron = true, inset = Ui.SPACE_L) { pinOptions() },
         )))
-        content.addView(Components.footnote(this, p, "A PIN is required to open Hidden apps or these settings."))
+        content.addView(Components.footnote(this, p, "Asks for a PIN before showing hidden apps or this page."))
         val apps = Categories(this).sorted(Categories.HIDDEN, repo.apps.filter { it.key in prefs.hidden })
         content.addView(heading(p, "Hidden apps"))
         content.addView(spacer())
@@ -674,7 +668,7 @@ class SettingsActivity : Activity() {
         )?.activityInfo?.packageName == packageName
         content.addView(Components.group(this, p, listOf(
             Components.row(this, p, R.drawable.ic_home, "Default home app",
-                if (isDefault) "This launcher" else "Another app", chevron = true, inset = Ui.SPACE_L) {
+                if (isDefault) getString(R.string.app_name) else "Another app", chevron = true, inset = Ui.SPACE_L) {
                 startSafely(Intent(Settings.ACTION_HOME_SETTINGS))
             },
             Components.row(this, p, R.drawable.ic_history, "Backup and restore", chevron = true, inset = Ui.SPACE_L) { backupSheet() },
@@ -805,14 +799,14 @@ class SettingsActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(0, 0, 0, dp(Ui.SPACE_M))
             addView(Components.row(this@SettingsActivity, p, R.drawable.ic_arrow_downward, "Save a backup",
-                subtitle = "Layout, settings and wallpaper pair. Photo Shuffle photos excluded.") {
+                subtitle = "Your home screen and settings") {
                 overlays.dismiss()
                 @Suppress("DEPRECATION")
                 startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                     .setType("application/json").putExtra(Intent.EXTRA_TITLE, Backup.fileName()), REQUEST_BACKUP)
             })
             addView(Components.row(this@SettingsActivity, p, R.drawable.ic_arrow_upward, "Restore from a backup",
-                subtitle = "Replaces your current setup. Widgets need adding again.") {
+                subtitle = "Replaces your current setup. You'll need to add widgets again.") {
                 overlays.dismiss()
                 @Suppress("DEPRECATION")
                 startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
@@ -822,8 +816,7 @@ class SettingsActivity : Activity() {
         overlays.showSheet("Backup and restore", column)
     }
 
-    // Saving and reading a backup happen in the background: with the wallpaper pair in it, it can
-    // be megabytes.
+    // Saving and reading a backup happen in the background, away from the screen.
     private fun saveBackup(uri: android.net.Uri) = Thread {
         val ok = runCatching {
             contentResolver.openOutputStream(uri, "wt")!!.use { it.write(Backup.export(this).toByteArray()) }
