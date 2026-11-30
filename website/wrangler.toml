@@ -5,6 +5,11 @@ name = "feather-website"
 main = "worker.js"
 compatibility_date = "2026-11-01"
 workers_dev = true
+# The Worker answers on the domain itself (Cloudflare makes the DNS records and certificates).
+routes = [
+  { pattern = "featherlauncher.com", custom_domain = true },
+  { pattern = "www.featherlauncher.com", custom_domain = true },
+]
 
 [assets]
 directory = "./dist"
