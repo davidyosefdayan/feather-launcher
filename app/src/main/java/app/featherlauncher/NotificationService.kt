@@ -20,6 +20,12 @@ class NotificationService : NotificationListenerService() {
      */
     private val showing = LinkedHashMap<String, StatusBarNotification>()
     private val refilterNow = Runnable { reread() }
+    /**
+     * Held back for an app limit, by app: their keys, so they come back as soon as the app is
+     * unlocked (opened for a while, or the limit turned off or changed), not only when the limit ends.
+     */
+    private val held = HashMap<String, MutableSet<String>>()
+    private val limitsChanged = { main.post { releaseHeld() }; Unit }
 
     /** Starts again from what Android says is showing. */
     private fun reread() {
@@ -32,6 +38,7 @@ class NotificationService : NotificationListenerService() {
     override fun onListenerConnected() {
         running = this
         media = MediaGuard(this).also { it.start() }
+        AppLimits.get(this).listeners += limitsChanged
         // Ones already showing when access was given (or the service restarted) are filtered too.
         // Just after the phone starts, apps are still putting theirs up (some before this
         // connects, unseen), so it looks again a few times.
@@ -44,6 +51,7 @@ class NotificationService : NotificationListenerService() {
         main.removeCallbacks(refilterNow)
         media?.stop()
         media = null
+        AppLimits.get(this).listeners -= limitsChanged
         showing.clear()
         NotificationBadges.clear()
         ActiveNotifications.clear()
@@ -83,9 +91,12 @@ class NotificationService : NotificationListenerService() {
         // From an app a limit has locked, held until the limit ends, if it holds them. Calls,
         // music and other ongoing ones are left to MediaGuard.
         val until = if (sbn.isOngoing) null else limits.holdNotificationsUntil(sbn.packageName, now)
-        if (until != null) {
+        if (until == null) {
+            held[sbn.packageName]?.remove(sbn.key)
+        } else {
             // Snoozed, not dismissed: it comes back by itself when the limit ends.
             snoozeNotification(sbn.key, until - now)
+            held.getOrPut(sbn.packageName) { HashSet() } += sbn.key
             filters.remember(HiddenNotification(sbn.packageName, title, text, now, "Held until ${AppLimits.formatTime(this, until)}"))
             return true
         }
@@ -106,6 +117,20 @@ class NotificationService : NotificationListenerService() {
         return true
     }
 
+    /**
+     * After a change to the limits: what's held for apps that aren't locked any more comes back
+     * now, and the rest waits until its limit's new end. Snoozing again replaces the old time.
+     */
+    private fun releaseHeld() {
+        val limits = AppLimits.get(this)
+        val now = System.currentTimeMillis()
+        held.entries.removeAll { (pkg, keys) ->
+            val until = limits.holdNotificationsUntil(pkg, now)
+            keys.forEach { key -> runCatching { snoozeNotification(key, until?.let { it - now } ?: RELEASE_SNOOZE) } }
+            until == null
+        }
+    }
+
     private fun describe(filter: NotificationFilter) = when {
         filter.words.isEmpty() -> "All from this app"
         filter.allowOnly -> "Didn't mention ${filter.words.joinToString(", ")}"
@@ -114,6 +139,7 @@ class NotificationService : NotificationListenerService() {
 
     companion object {
         private const val PERMANENT_SNOOZE = 5 * 60 * 60 * 1000L
+        private const val RELEASE_SNOOZE = 500L
 
         private var running: NotificationService? = null
 

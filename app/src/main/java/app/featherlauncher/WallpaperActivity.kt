@@ -517,8 +517,10 @@ class WallpaperActivity : Activity() {
     // region Picking a photo from the phone
 
     private fun pickPhoto() {
+        // Some phones have had their file picker taken out.
         @Suppress("DEPRECATION")
-        startActivityForResult(photoPicker(many = false), REQUEST_PHOTO)
+        runCatching { startActivityForResult(photoPicker(many = false), REQUEST_PHOTO) }
+            .onFailure { Toast.makeText(this, NO_PICKER, Toast.LENGTH_SHORT).show() }
     }
 
     /**
@@ -551,12 +553,8 @@ class WallpaperActivity : Activity() {
 
     private fun decode(uri: Uri): Bitmap? = runCatching {
         val (w, h) = targetSize()
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
         // Big enough to cover the screen (and a bit for moving it around), no bigger.
-        var sample = 1
-        while (bounds.outWidth / (sample * 2) >= w && bounds.outHeight / (sample * 2) >= h) sample *= 2
-        contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample }) }
+        Shuffle.readPhoto(this, uri, w, h)
     }.getOrNull()
 
     // endregion
@@ -1055,6 +1053,8 @@ class WallpaperActivity : Activity() {
     // endregion
 
     companion object {
+        /** Said when the phone has no app to choose a photo with. */
+        const val NO_PICKER = "No app on this phone can choose photos"
         private const val REQUEST_PHOTO = 41
         private const val REQUEST_SHUFFLE = 42
 

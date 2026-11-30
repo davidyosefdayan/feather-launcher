@@ -720,7 +720,8 @@ class ShuffleActivity : Activity() {
             albumsNext && !shouldShowRequestPermissionRationale(Shuffle.permissions().first()) -> accessSheet()
             add && Shuffle.canReadPhotos(this) -> openPicker()
             // Not allowed: the system's picker, which needs no access.
-            add -> @Suppress("DEPRECATION") startActivityForResult(systemPicker(), REQUEST_ADD)
+            add -> @Suppress("DEPRECATION") runCatching { startActivityForResult(systemPicker(), REQUEST_ADD) }
+                .onFailure { toast(WallpaperActivity.NO_PICKER) }
         }
         readAlbums()
     }

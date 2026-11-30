@@ -24,6 +24,8 @@ object Weather {
     class Day(val time: Long, val high: Int, val low: Int, val sky: Sky, val rain: Int = 0)
 
     private const val FRESH = 30 * 60_000L
+    /** Older than this (offline for hours), it isn't shown at all: it would no longer be the weather now. */
+    private const val STALE = 3 * 60 * 60_000L
     private val main = Handler(Looper.getMainLooper())
 
     @Volatile private var cached: Triple<String, Long, Now>? = null
@@ -42,7 +44,8 @@ object Weather {
         val key = "%.2f,%.2f,%b".format(Locale.US, place.lat, place.lon, fahrenheit)
         val known = cached?.takeIf { it.first == key }
         val time = System.currentTimeMillis()
-        if ((known == null || time - known.second > FRESH) && !loading && failed?.let { (at, t) -> at == key && time - t in 0 until RETRY } != true) {
+        // Loaded "in the future" means the clock was turned back since: loaded again too.
+        if ((known == null || time - known.second !in 0..FRESH) && !loading && failed?.let { (at, t) -> at == key && time - t in 0 until RETRY } != true) {
             loading = true
             Thread {
                 val now = runCatching { fetch(place) }.getOrNull()
@@ -54,7 +57,21 @@ object Weather {
                 }
             }.start()
         }
-        return known?.third
+        return known?.takeIf { time - it.second <= STALE }?.let { upcoming(it.third, time) }
+    }
+
+    /** The last [upcoming] result, so the same one comes back while nothing more has passed. */
+    @Volatile private var trimmed: Pair<Now, Now>? = null
+
+    /** [now] without the hours and days that have already passed since it was loaded. */
+    private fun upcoming(now: Now, time: Long): Now {
+        val hours = now.hours.filter { it.time > time }
+        val days = now.days.filter { it.time + 24 * 60 * 60_000L > time }
+        if (hours.size == now.hours.size && days.size == now.days.size) return now
+        trimmed?.let { (from, to) -> if (from === now && to.hours.size == hours.size && to.days.size == days.size) return to }
+        val today = days.firstOrNull()
+        return Now(now.temperature, today?.high ?: now.high, today?.low ?: now.low, now.description, now.sky, now.night,
+            hours, days, today?.rain ?: now.rainChance).also { trimmed = now to it }
     }
 
     private fun fetch(place: ClockInfo.Place): Now {

@@ -43,14 +43,14 @@ object WeatherWallpaper {
         val sky = place?.let { Weather.at(it) { refresh(app) } }?.sky ?: Sky.CLEAR
         val time = timeOfDay(place)
         // The drawing's version goes in too, so a new look replaces the old one straight away.
-        val scene = "3/$sky/$time"
+        val scene = "4/$sky/$time"
         if (scene == prefs.weatherWallpaperScene || scene == drawing) return done?.invoke(true) ?: Unit
         drawing = scene
         io.execute {
             val manager = WallpaperManager.getInstance(app)
-            val metrics = app.resources.displayMetrics
+            val (w, h) = Shuffle.screen(app)
             val ok = runCatching {
-                val picture = WeatherScene.draw(metrics.widthPixels, metrics.heightPixels, sky, time)
+                val picture = WeatherScene.draw(w, h, sky, time)
                 manager.setBitmap(picture, null, true, WallpaperManager.FLAG_SYSTEM or WallpaperManager.FLAG_LOCK)
                 picture.recycle()
             }.isSuccess

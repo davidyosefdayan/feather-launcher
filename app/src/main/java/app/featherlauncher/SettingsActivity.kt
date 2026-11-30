@@ -161,6 +161,14 @@ class SettingsActivity : Activity() {
         super.onStop()
         // Unlocking changes to app limits lasts until Settings is left.
         AppLimits.get(this).lockAgain()
+        // Left while waiting for a key (Home, or the screen turned off): stop waiting, or the
+        // shortcuts would stay off in every app, since Home also closes this page.
+        if (keyCapture != null) {
+            captured.clear()
+            overlays.dismiss()
+            keyCapture = null
+            LauncherService.capturing = false
+        }
     }
 
     private var resumed = false

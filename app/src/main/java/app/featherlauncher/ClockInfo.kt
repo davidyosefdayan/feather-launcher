@@ -54,12 +54,36 @@ class ClockInfo(private val context: Context) {
             val fix = lm.getProviders(true).mapNotNull { runCatching { lm.getLastKnownLocation(it) }.getOrNull() }.maxByOrNull { it.time }
             val at = fix?.let { it.latitude.toFloat().toDouble() to it.longitude.toFloat().toDouble() }
             if (at != null && at != prefs.lastPlace) prefs.lastPlace = at
+            // Android only knows where the phone is when some app asks; with none asking (often
+            // on a phone with few apps), the last place can be from before a trip. Then one fresh
+            // look, now and then.
+            if ((fix == null || now - fix.time > FIX_OLD) && now - askedAt !in 0 until ASK_AGAIN) askWhere(lm, named)
         }
         val (lat, lon) = prefs.lastPlace ?: return null
         // A name looked up a little way off still stands while the new one is found.
         val known = prefs.lastPlaceName?.takeIf { (_, at) -> metres(at, lat, lon) < NAME_KEPT }
         if (known == null || metres(known.second, lat, lon) > NAME_FRESH) lookUp(lat, lon, named)
         return Place(known?.first ?: "Current location", lat, lon)
+    }
+
+    /** Asks Android once where the phone is now; the answer is kept as the current place. */
+    private fun askWhere(lm: LocationManager, named: (() -> Unit)?) {
+        askedAt = System.currentTimeMillis()
+        // The network's answer is quicker; when it has none (no Wi-Fi or Google location), GPS.
+        fun ask(providers: List<String>) {
+            val provider = providers.firstOrNull { runCatching { lm.isProviderEnabled(it) }.getOrDefault(false) } ?: return
+            val rest = providers.drop(providers.indexOf(provider) + 1)
+            runCatching {
+                lm.getCurrentLocation(provider, null, context.mainExecutor) { fix ->
+                    val at = fix?.let { it.latitude.toFloat().toDouble() to it.longitude.toFloat().toDouble() }
+                        ?: return@getCurrentLocation ask(rest)
+                    if (at == prefs.lastPlace) return@getCurrentLocation
+                    prefs.lastPlace = at
+                    named?.invoke()
+                }
+            }.onFailure { ask(rest) }
+        }
+        ask(listOf(LocationManager.NETWORK_PROVIDER, LocationManager.GPS_PROVIDER))
     }
 
     /**
@@ -122,12 +146,13 @@ class ClockInfo(private val context: Context) {
         return listOfNotNull(date, prefs.secondCalendar.format(now, sunset)).joinToString(" · ")
     }
 
-    /** Events from [from] to [to], soonest first, all-day ones included; empty without calendar access. */
+    /** Events from [from] up to [to], soonest first, all-day ones included; empty without calendar access. */
     fun events(from: Long, to: Long, limit: Int): List<Event> {
         if (context.checkSelfPermission(Manifest.permission.READ_CALENDAR) != PackageManager.PERMISSION_GRANTED) return emptyList()
         // As the calendar would answer: the ones that overlap the span, all-day ones first.
-        return instances(from, to).filter { it.end > from && it.begin <= to }
-            .sortedWith(compareByDescending<Event> { it.allDay }.thenBy { it.begin })
+        // Day by day: on each day, all-day ones first.
+        return instances(from, to).filter { it.end > from && it.begin < to }
+            .sortedWith(compareBy<Event> { localDay(maxOf(it.begin, from)) }.thenByDescending { it.allDay }.thenBy { it.begin })
             .take(limit)
             .map { Event(it.id, it.title, it.begin, it.allDay, it.end, it.color) }
     }
@@ -162,7 +187,12 @@ class ClockInfo(private val context: Context) {
             )?.use { c ->
                 val list = ArrayList<Event>()
                 while (c.moveToNext()) {
-                    list += Event(c.getLong(0), c.getString(1).orEmpty().ifEmpty { "Event" }, c.getLong(2), c.getInt(4) == 1, c.getLong(3), c.getInt(5),
+                    val allDay = c.getInt(4) == 1
+                    // All-day events are stored from midnight to midnight in UTC: moved to midnight
+                    // here, or west of UTC they'd show on the day before.
+                    val begin = if (allDay) fromUtcDay(c.getLong(2)) else c.getLong(2)
+                    val end = if (allDay) fromUtcDay(c.getLong(3)) else c.getLong(3)
+                    list += Event(c.getLong(0), c.getString(1).orEmpty().ifEmpty { "Event" }, begin, allDay, end, c.getInt(5),
                         c.getString(6)?.trim()?.ifEmpty { null })
                 }
                 list
@@ -170,6 +200,21 @@ class ClockInfo(private val context: Context) {
         }.getOrNull() ?: return emptyList()
         kept = Triple(start, end, list)
         return list
+    }
+
+    /** The local midnight at the start of the day [time] falls in. */
+    private fun localDay(time: Long) = java.util.Calendar.getInstance().apply {
+        timeInMillis = time
+        set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0); set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
+    }.timeInMillis
+
+    /** Local midnight on the date that [utcMidnight] is midnight of in UTC. */
+    private fun fromUtcDay(utcMidnight: Long): Long {
+        val utc = java.util.Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply { timeInMillis = utcMidnight }
+        return java.util.Calendar.getInstance().apply {
+            clear()
+            set(utc.get(java.util.Calendar.YEAR), utc.get(java.util.Calendar.MONTH), utc.get(java.util.Calendar.DAY_OF_MONTH))
+        }.timeInMillis
     }
 
     companion object {
@@ -185,6 +230,10 @@ class ClockInfo(private val context: Context) {
         /** When the phone's position was last asked for; [place] asks again after [LOOK_AGAIN]. */
         @Volatile private var lookedAt = 0L
         private const val LOOK_AGAIN = 60_000L
+        /** A last known place older than this is looked for again, at most once every [ASK_AGAIN]. */
+        private const val FIX_OLD = 3 * 60 * 60_000L
+        private const val ASK_AGAIN = 60 * 60_000L
+        @Volatile private var askedAt = 0L
 
         /** The events read last (see [instances]): from, to, and what's in between. */
         @Volatile private var kept: Triple<Long, Long, List<Event>>? = null
