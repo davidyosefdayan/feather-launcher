@@ -1,0 +1,12 @@
+---
+// The top of the keypad phone (its screen and first row of keys), cut from a still picture of the
+// 3D phone. The picture's frame is 80 x 150 mm; the window shown is 57.6 x 85.2 mm of it.
+import { Picture } from "astro:assets";
+import type { ImageMetadata } from "astro";
+
+interface Props { src: ImageMetadata; alt: string; class?: string; sizes?: string }
+const { src, alt, class: cls, sizes = "(min-width: 900px) 480px, 100vw" } = Astro.props;
+---
+<div class:list={["device", cls]}>
+  <Picture src={src} alt={alt} formats={["avif"]} fallbackFormat="webp" widths={[480, 800]} sizes={sizes} />
+</div>
