@@ -3,12 +3,14 @@ package app.featherlauncher
 import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapShader
 import android.graphics.Canvas
+import android.graphics.ComposeShader
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PathMeasure
 import android.graphics.PorterDuff
-import android.graphics.PorterDuffXfermode
+import android.graphics.Shader
 import android.os.SystemClock
 import android.view.View
 import kotlin.math.PI
@@ -32,8 +34,8 @@ class FeatherLogoView(context: Context, dark: Boolean, private val heightDp: Int
     private val ink = if (dark) 0xFFFFFFFF.toInt() else 0xFF0B2530.toInt()
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     /**
-     * The pen's track so far, wide enough to cover the line's ink there. It's drawn into [mask], and the
-     * ink is kept only where the mask is: a whole bitmap, so the ink outside the track is cleared too.
+     * The pen's track so far, wide enough to cover the line's ink there. It's drawn into [mask], and
+     * the line shows only where the mask is.
      */
     private val track = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -41,8 +43,10 @@ class FeatherLogoView(context: Context, dark: Boolean, private val heightDp: Int
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
     }
-    private val keepInMask = Paint(Paint.FILTER_BITMAP_FLAG).apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN) }
+    /** The finished line drawn once, and the track so far: each frame shows the one through the other, in one draw. */
+    private var line: Bitmap? = null
     private var mask: Bitmap? = null
+    private val lineInMask = Paint(Paint.FILTER_BITMAP_FLAG)
     private val maskCanvas = Canvas()
     private var scale = 1f
     private val written = Path()
@@ -55,7 +59,9 @@ class FeatherLogoView(context: Context, dark: Boolean, private val heightDp: Int
         private set
     private var firstFrameAt = -1L
     private var animating = false
-    private var onDone: (() -> Unit)? = null
+    private var onReveal: (() -> Unit)? = null
+    /** How far along the line the mask has the track; it only grows, so each frame adds just the new bit. */
+    private var maskedTo = 0f
 
     init {
         contentDescription = context.getString(R.string.app_name)
@@ -63,16 +69,19 @@ class FeatherLogoView(context: Context, dark: Boolean, private val heightDp: Int
     }
 
     /**
-     * Draws the logo in, from [startedAt] if it already started (or from [start]), and calls
-     * [done] once it's all there. With animations off in the phone's settings, it's there at once.
+     * Draws the logo in, from [startedAt] if it already started (or from [start]), and calls [reveal]
+     * as the quill comes to rest, so what's around the logo can fade in while it settles. With
+     * animations off in the phone's settings, it's there at once.
      */
-    fun drawIn(startedAt: Long, done: () -> Unit) {
-        if (!ValueAnimator.areAnimatorsEnabled() || (startedAt >= 0 && SystemClock.uptimeMillis() - startedAt >= Writing.end)) {
-            done()
+    fun drawIn(startedAt: Long, reveal: () -> Unit) {
+        // work out the pen's timing now, not on the first frame
+        val end = Writing.end
+        if (!ValueAnimator.areAnimatorsEnabled() || (startedAt >= 0 && SystemClock.uptimeMillis() - startedAt >= end)) {
+            reveal()
             return
         }
         this.startedAt = startedAt
-        onDone = done
+        onReveal = reveal
         animating = true
         invalidate()
     }
@@ -90,10 +99,16 @@ class FeatherLogoView(context: Context, dark: Boolean, private val heightDp: Int
         if (!animating) return
         animating = false
         mask = null
+        line = null
+        lineInMask.shader = null
         maskCanvas.setBitmap(null)
         invalidate()
-        onDone?.invoke()
-        onDone = null
+        revealNow()
+    }
+
+    private fun revealNow() {
+        onReveal?.invoke()
+        onReveal = null
     }
 
     val isDrawingIn get() = animating
@@ -118,10 +133,13 @@ class FeatherLogoView(context: Context, dark: Boolean, private val heightDp: Int
             if (startedAt < 0 && now - firstFrameAt > 800) startedAt = now
             val t = if (startedAt < 0) 0f else (now - startedAt).toFloat()
             if (t >= Writing.end) {
+                // the last frame is the still logo, so nothing blinks as it hands over
+                drawStill(canvas)
                 canvas.restore()
                 finish()
                 return
             }
+            if (t >= Writing.revealAt) revealNow()
             drawFrame(canvas, t)
             postInvalidateOnAnimation()
         } else {
@@ -158,24 +176,22 @@ class FeatherLogoView(context: Context, dark: Boolean, private val heightDp: Int
         val s = w.penAt(t - WRITE_AT)
         if (s > 0.5f) {
             val m = maskFor(scale)
-            m.eraseColor(0)
-            written.reset()
-            Shapes.measure.getSegment(0f, s, written, true)
-            maskCanvas.setBitmap(m)
-            maskCanvas.save()
-            maskCanvas.scale(scale, scale)
-            maskCanvas.translate(MARGIN, MARGIN)
-            maskCanvas.drawPath(written, track)
-            maskCanvas.restore()
-            val layer = canvas.saveLayer(-MARGIN, -MARGIN, LogoArt.W + MARGIN, LogoArt.H + MARGIN, null)
-            fill.color = mark
-            canvas.drawPath(Shapes.ink, fill)
+            if (s > maskedTo) {
+                written.reset()
+                Shapes.measure.getSegment(max(0f, maskedTo - 1f), s, written, true)
+                maskCanvas.setBitmap(m)
+                maskCanvas.save()
+                maskCanvas.scale(scale, scale)
+                maskCanvas.translate(MARGIN, MARGIN)
+                maskCanvas.drawPath(written, track)
+                maskCanvas.restore()
+                maskedTo = s
+            }
             canvas.save()
             canvas.translate(-MARGIN, -MARGIN)
             canvas.scale(1f / scale, 1f / scale)
-            canvas.drawBitmap(m, 0f, 0f, keepInMask)
+            canvas.drawRect(0f, 0f, m.width.toFloat(), m.height.toFloat(), lineInMask)
             canvas.restore()
-            canvas.restoreToCount(layer)
         }
         // the quill: on its way in, then on the line, leaning a little behind the hand's movement
         nibAt(t, nib)
@@ -204,7 +220,22 @@ class FeatherLogoView(context: Context, dark: Boolean, private val heightDp: Int
         val w = ceil((LogoArt.W + 2 * MARGIN) * scale).toInt()
         val h = ceil((LogoArt.H + 2 * MARGIN) * scale).toInt()
         mask?.let { if (it.width == w && it.height == h) return it }
-        return Bitmap.createBitmap(w, h, Bitmap.Config.ALPHA_8).also { mask = it }
+        maskedTo = 0f
+        val m = Bitmap.createBitmap(w, h, Bitmap.Config.ALPHA_8)
+        val l = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        Canvas(l).apply {
+            scale(scale, scale)
+            translate(MARGIN, MARGIN)
+            drawPath(Shapes.ink, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = mark })
+        }
+        lineInMask.shader = ComposeShader(
+            BitmapShader(l, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP),
+            BitmapShader(m, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP),
+            PorterDuff.Mode.DST_IN,
+        )
+        line = l
+        mask = m
+        return m
     }
 
     /** Where the nib is at time [t]: an arc in from the upper right onto the start of the line, then on the line. */
@@ -248,6 +279,8 @@ class FeatherLogoView(context: Context, dark: Boolean, private val heightDp: Int
         val times: FloatArray
         val duration: Float
         val end: Float
+        /** As the quill sweeps in for the last stretch of the line, half a second before it touches down. */
+        val revealAt: Float
 
         init {
             val m = Shapes.measure
@@ -303,6 +336,7 @@ class FeatherLogoView(context: Context, dark: Boolean, private val heightDp: Int
             }
             duration = times[n]
             end = WRITE_AT + duration + 460f
+            revealAt = WRITE_AT + duration - 500f
         }
 
         fun penAt(t: Float): Float {

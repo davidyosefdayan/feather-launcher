@@ -129,8 +129,9 @@ class OnboardingActivity : Activity() {
     // region Pages
 
     /**
-     * The logo draws itself in, then the line and the button fade in. Only the first time: going
-     * back to this page shows it still. "Get started" (or OK on a keypad) before then skips to the end.
+     * The logo draws itself in, and the line and the button fade in as the quill settles. Only the
+     * first time: going back to this page shows it still. "Get started" (or OK on a keypad) before
+     * then skips to the end.
      */
     private fun welcome(): View {
         val logo = Components.logo(this, palette, 58)
@@ -138,7 +139,7 @@ class OnboardingActivity : Activity() {
             art = logo,
             title = "",
             body = "A light, fast home screen that keeps your phone calm and simple.",
-            primary = "Get started" to { if (logo.isDrawingIn) logo.finish() else next() },
+            primary = "Get started" to { if (introDone) next() else logo.finish() },
         ) as ViewGroup
         if (!introDone) {
             // the quill comes in from beyond the logo's edges
@@ -147,9 +148,10 @@ class OnboardingActivity : Activity() {
             rest.forEach { it.alpha = 0f }
             logo.drawIn(intro?.startedAt ?: -1L) {
                 introDone = true
-                rest.forEach { v ->
-                    v.translationY = dp(8f)
-                    v.animate().alpha(1f).translationY(0f).setDuration(420).setInterpolator(DecelerateInterpolator(2f)).start()
+                // the line of text first, then the button just after
+                rest.filter { it.visibility == View.VISIBLE }.forEachIndexed { i, v ->
+                    v.translationY = dp(10f)
+                    v.animate().alpha(1f).translationY(0f).setStartDelay(60L * i).setDuration(700).setInterpolator(DecelerateInterpolator(1.6f)).start()
                 }
             }
             intro = logo
