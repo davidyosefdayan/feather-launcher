@@ -221,6 +221,16 @@ export async function createPhone(canvas: HTMLCanvasElement, screens: string[]) 
   ring.add(new THREE.Mesh(tile(RING_X, RING_Y, 3.1, 1.2, 0.3, roundedRect(RING_X - 2 * RING_W - 0.6, RING_Y - 2 * RING_W - 0.6, 1.7)), ringMat));
   ring.position.set(0, padY, FRONT + KEY_UP + 0.5);
   phone.add(ring);
+  // A lit stroke on the side of the ring that's pressed.
+  const band = RING_X / 2 - RING_W / 2 - 0.05, bandY = RING_Y / 2 - RING_W / 2 - 0.05;
+  const arrows = new Map<string, { mat: THREE.MeshBasicMaterial; at: number }>();
+  for (const [id, x, y, w, h] of [["right", band, 0, 0.55, 4.6], ["left", -band, 0, 0.55, 4.6], ["up", 0, bandY, 5, 0.55], ["down", 0, -bandY, 5, 0.55]] as const) {
+    const mat = new THREE.MeshBasicMaterial({ color: 0x5cc3e4, transparent: true, opacity: 0, toneMapped: false, depthWrite: false });
+    const m = new THREE.Mesh(new THREE.ShapeGeometry(roundedRect(w, h, 0.27), 12), mat);
+    m.position.set(x, y, 0.02);
+    ring.add(m);
+    arrows.set(id, { mat, at: 0 });
+  }
   const ok = new THREE.Group();
   const okFace = keyPlastic.clone();
   ok.add(new THREE.Mesh(tile(RING_X - 2 * RING_W - 0.25, RING_Y - 2 * RING_W - 0.25, 1.7, 1.1, 0.22), okFace));
@@ -314,13 +324,15 @@ export async function createPhone(canvas: HTMLCanvasElement, screens: string[]) 
       k.face?.emissive.copy(glow).multiplyScalar(0.3 * k.at);
     });
     // An arrow press rocks the ring toward that arrow.
-    const tx = (down.includes("down") ? 1 : down.includes("up") ? -1 : 0) * 0.12;
-    const ty = (down.includes("right") ? 1 : down.includes("left") ? -1 : 0) * 0.12;
+    const tx = (down.includes("down") ? 1 : down.includes("up") ? -1 : 0) * 0.075;
+    const ty = (down.includes("right") ? 1 : down.includes("left") ? -1 : 0) * 0.075;
     lean.x += (tx - lean.x) * Math.min(1, dt * 22);
     lean.y += (ty - lean.y) * Math.min(1, dt * 22);
     ring.rotation.set(lean.x, lean.y, 0);
-    const arrow = Math.min(1, (Math.abs(lean.x) + Math.abs(lean.y)) / 0.12);
-    ringMat.emissive.copy(glow).multiplyScalar(0.45 * arrow);
+    arrows.forEach((a, id) => {
+      a.at += ((down.includes(id) ? 1 : 0) - a.at) * Math.min(1, dt * 22);
+      a.mat.opacity = 0.9 * a.at;
+    });
 
     const t = idle ? now / 1000 : 0;
     phone.rotation.set(pose.rx + Math.sin(t * 0.7) * 0.012, pose.ry + Math.sin(t * 0.5) * 0.03, pose.rz);
