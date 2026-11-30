@@ -33,18 +33,11 @@ const line = "M8,24 C130,36 270,36 390,26 C440,22 478,8 506,12 C530,16 520,32 53
 
 // The rest of what Feather does, as short facts.
 const more = [
-  ["A shortcut on any key", "Press, hold, double press or two keys together. Shortcuts work in all apps, on the home screen or in one app."],
-  ["Shortcut actions", "Open an app, call a contact, turn the flashlight on or off, or switch keyboards."],
-  ["Move icons with the arrows", "Move icons, widgets and categories with the arrow keys."],
-  ["Swipe typing", "On the touch keyboard, swipe across the letters to type a word."],
-  ["Emoji and voice typing", "Search emoji, get emoji suggested next to words, and type by voice."],
-  ["A keyboard that learns", "Feather Keyboard learns the words you type and suggests your contacts' names."],
-  ["Hebrew final letters", "Feather Keyboard puts in Hebrew final letters for you."],
+  ["A shortcut on any key", "Press, hold or double press a key, or press two keys together, to open an app, call a contact or turn on the flashlight. Shortcuts work in all apps."],
+  ["Swipe typing, emoji and voice typing", "Feather Keyboard also learns the words you type and puts in Hebrew final letters for you."],
+  ["Custom categories", "Add your own categories and choose the apps in each one."],
   ["Hidden apps", "Hide apps on their own page, with a PIN if you want one."],
-  ["Notification badges", "An app's icon shows how many notifications it has, and a dot marks apps you haven't opened yet."],
-  ["Limits that are hard to change", "Changing an app limit can need a wait, a PIN or a restart."],
-  ["Hidden notification history", "See the notifications your filters hid."],
-  ["Colors from your wallpaper", "The home screen and widgets take their colors from your wallpaper."],
+  ["Notification badges", "An app's icon shows how many notifications it has."],
   ["Backup and restore", "Save your setup to a file and restore it on another phone."],
   ["Setup over adb", "Load categories, hidden apps, shortcuts and filters from a JSON file to set up many phones the same way."],
   ["Open source", "Plain Kotlin with no third-party libraries. The code is on GitHub."],
@@ -115,7 +108,7 @@ const description = "Feather is a home screen for Android phones with a keypad. 
             <p class="lead">Feather is a home screen for Android phones with a keypad, like the TIQ M5 and Qin F22. Search, type and open apps with the number keys.</p>
             <div class="cta">
               <a class="btn btn-ink" href={download}><Icon name="download" />Download for Android</a>
-              <a class="btn btn-line" href={repo}><Icon name="github" />View on GitHub</a>
+              <a class="btn btn-line" href={repo} target="_blank" rel="noopener"><Icon name="github" />View on GitHub</a>
             </div>
             <p class="fine">Free and open source. Android 11 and newer.</p>
           </div>
@@ -251,13 +244,13 @@ const description = "Feather is a home screen for Android phones with a keypad. 
     <div class="wrap">
       <a href="/"><img src={logoDark.src} alt="Feather Launcher" width="150" height="32" class="foot-logo" /></a>
       <nav aria-label="Links">
-        <a href={repo}>GitHub</a>
-        <a href={`${repo}/releases`}>Releases</a>
-        <a href={`${repo}/blob/main/LICENSE`}>License</a>
+        <a href={repo} target="_blank" rel="noopener">GitHub</a>
+        <a href={`${repo}/releases`} target="_blank" rel="noopener">Releases</a>
+        <a href={`${repo}/blob/main/LICENSE`} target="_blank" rel="noopener">License</a>
       </nav>
       <p class="credits">
         No cookies or tracking. Photos from Unsplash by {credits.map(([name, url], i) => (
-          <>{i > 0 && (i === credits.length - 1 ? " and " : ", ")}<a href={url}>{name}</a></>
+          <>{i > 0 && (i === credits.length - 1 ? " and " : ", ")}<a href={url} target="_blank" rel="noopener">{name}</a></>
         ))}.
       </p>
     </div>

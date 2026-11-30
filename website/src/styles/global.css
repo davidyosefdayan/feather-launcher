@@ -160,7 +160,11 @@ p { margin: 0; text-wrap: pretty; }
 }
 @media (min-width: 900px) and (min-height: 600px) and (min-aspect-ratio: 5/4) and (prefers-reduced-motion: no-preference) {
   @keyframes up { from { opacity: 0; transform: translateY(16px); } }
-  @keyframes rise { from { opacity: 0; transform: translate(-50%, -44%); } }
+  /* The hero's still picture and the live phone's canvas come in with the same move at the same
+     moment, so one can take the other's place at any time without a jump. */
+  @keyframes rise { from { opacity: 0; transform: translate(-50%, calc(-50% + 6vh)); } }
+  @keyframes rise-live { from { opacity: 0; transform: translateY(6vh); } }
+  .gl { animation: rise-live 1.1s .1s var(--ease) both; }
   .hero-copy > * { animation: up .8s var(--ease) both; }
   .hero-copy > :nth-child(2) { animation-delay: .08s; }
   .hero-copy > :nth-child(3) { animation-delay: .16s; }
@@ -170,11 +174,11 @@ p { margin: 0; text-wrap: pretty; }
 
 /* Live: the 3D phone, the washes and each step's words are on the stage, which stays put while
    the page scrolls. The script turns the phone and fades the words; nothing chases the scroll. */
-.gl { position: absolute; top: 0; left: 0; width: 100%; height: 100%; opacity: 0; transition: opacity .5s ease; }
-.live .gl { opacity: 1; }
+.gl { position: absolute; top: 0; left: 0; width: 100%; height: 100%; visibility: hidden; }
+.live .gl { visibility: visible; }
 .live .act { background: none; border-bottom-color: transparent; }
 .live .step .still { display: none; }
-.live .hero .still { opacity: 0; animation: none; transition: opacity .5s ease .1s; }
+.live .hero .still { visibility: hidden; }
 .live .wash, .live .words { display: block; position: absolute; top: 0; left: 0; width: 100%; height: 100%; }
 .live .wash > div { position: absolute; top: 0; left: 0; width: 100%; height: 100%; opacity: 0; }
 .live .copy { will-change: transform, opacity; }
@@ -251,7 +255,7 @@ p { margin: 0; text-wrap: pretty; }
 .more dt { font: 500 19px/1.3 var(--head); letter-spacing: -0.01em; }
 .more dd { margin: 8px 0 0; font-size: 16.5px; line-height: 1.5; color: var(--text-2); max-width: 26em; }
 @media (min-width: 640px) { .more { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (min-width: 1000px) { .more { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 52px; } }
+@media (min-width: 1100px) { .more { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: 52px; } }
 
 /* Download */
 .get { position: relative; z-index: 0; overflow: hidden; margin-top: 96px; color: #fff; padding: 90px 0 70px; background: var(--night); }

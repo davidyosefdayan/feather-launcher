@@ -118,19 +118,16 @@ export async function startTour() {
   addEventListener("resize", () => { if (live()) fit(); });
   wide.addEventListener("change", setLive);
 
-  // The live phone takes the still picture's place once that picture has finished coming in, or
-  // straight away if the page is already being scrolled.
-  let begun = false;
-  const begin = () => {
-    if (begun) return;
-    begun = true;
-    removeEventListener("scroll", begin);
-    setLive();
+  // Draw the hero's phone out of sight first: the first frames are slow (the shaders are built
+  // then), and the still picture stays up meanwhile. Then the live phone takes the picture's place.
+  // The two are drawn in the same spot, so the change doesn't show.
+  phone.resize();
+  phone.setPose(scenes[0].pose);
+  phone.setView(scenes[0].view);
+  for (let n = 0; n < 3; n++) {
     phone.frame(performance.now());
-  };
-  if (scrollY > 2) begin();
-  else {
-    addEventListener("scroll", begin, { passive: true, once: true });
-    setTimeout(begin, Math.max(0, 1250 - performance.now()));
+    await new Promise(requestAnimationFrame);
   }
+  setLive();
+  phone.frame(performance.now());
 }
