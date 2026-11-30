@@ -104,7 +104,11 @@ class LauncherService : AccessibilityService() {
         if (down && event.repeatCount == 0) owned -= code
         if (!down) watched.remove(code)?.let(main::removeCallbacks)
         // While settings waits for a key to be pressed, every key goes there untouched.
-        if (capturing && code !in owned) return false
+        if (capturing && code !in owned) {
+            // Straight to settings: some phones keep a key from apps (the M5 keeps Menu, its top
+            // left key), so settings wouldn't see it otherwise. Power and End call stay the phone's.
+            return KeyShortcuts.canUse(code) && captureKeys?.invoke(event) == true
+        }
         if (!down || event.repeatCount > 0) {
             if (code !in owned) return false
             if (!down) {
@@ -342,6 +346,9 @@ class LauncherService : AccessibilityService() {
 
         /** Set by settings while it waits for the user to press the key for a shortcut. */
         @Volatile var capturing = false
+
+        /** Set by settings while it waits for a key: gets each key first, and true if it took it. */
+        var captureKeys: ((KeyEvent) -> Boolean)? = null
 
         /** The running service, if the user has turned it on. */
         var running: LauncherService? = null

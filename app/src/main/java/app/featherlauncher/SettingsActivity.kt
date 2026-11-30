@@ -77,6 +77,7 @@ class SettingsActivity : Activity() {
     internal var keyCapture: ((List<Int>) -> Unit)? = null
         set(value) {
             field = value
+            LauncherService.captureKeys = if (value != null) ::captureKey else null
             // Android 16 and newer hand Back to back handlers, not as a key; while a key is being
             // chosen, this one takes it so Back can be chosen too (on a phone without a power
             // button, double pressing it can lock the screen). Older Android sends Back as a key,
@@ -1126,20 +1127,27 @@ class SettingsActivity : Activity() {
         }
     }
 
+    /**
+     * A key while one is being chosen, from this page or from the key service, which gets keys
+     * the phone keeps from apps. Back too: up to Android 15 it comes as a key (16 and newer give
+     * it to captureBack instead). Decided when the first key comes back up, so a second key
+     * pressed with it counts too. Returns false when no key is being chosen.
+     */
+    private fun captureKey(event: KeyEvent): Boolean {
+        val capture = keyCapture?.takeIf { overlays.isShowing || captured.isNotEmpty() } ?: return false
+        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 && event.keyCode !in captured && captured.size < 2) {
+            captured += event.keyCode
+        } else if (event.action == KeyEvent.ACTION_UP && event.keyCode in captured) {
+            val keys = captured.toList()
+            captured.clear()
+            capture(keys)
+        }
+        return true
+    }
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         LastInput.key(event)
-        // Back too: up to Android 15 it comes as a key (16 and newer give it to captureBack instead).
-        keyCapture?.takeIf { overlays.isShowing || captured.isNotEmpty() }?.let { capture ->
-            // Decided when the first key comes back up, so a second key pressed with it counts too.
-            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 && event.keyCode !in captured && captured.size < 2) {
-                captured += event.keyCode
-            } else if (event.action == KeyEvent.ACTION_UP && event.keyCode in captured) {
-                val keys = captured.toList()
-                captured.clear()
-                capture(keys)
-            }
-            return true
-        }
+        if (captureKey(event)) return true
         PinPad.active?.takeIf { overlays.isShowing }?.let { pad ->
             val k = event.keyCode
             val digit = if (k in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9) k - KeyEvent.KEYCODE_0 else null

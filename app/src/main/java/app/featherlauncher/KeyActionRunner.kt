@@ -46,6 +46,9 @@ object KeyActionRunner {
             // Straight to the home screen when it's in front; otherwise it's brought up first.
             ActionType.SEARCH -> HomeActivity.running?.openFromKey(HomeActivity.OPEN_SEARCH)
                 ?: start(context, Intent(context, HomeActivity::class.java).putExtra(HomeActivity.EXTRA_OPEN, HomeActivity.OPEN_SEARCH))
+            ActionType.HOME -> if (service?.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME) != true) {
+                start(context, Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME))
+            }
             ActionType.APP_LIST -> HomeActivity.running?.openFromKey(HomeActivity.OPEN_APPS)
                 ?: start(context, Intent(context, HomeActivity::class.java).putExtra(HomeActivity.EXTRA_OPEN, HomeActivity.OPEN_APPS))
             ActionType.SWITCH_KEYBOARD -> switchKeyboard(context, service)
