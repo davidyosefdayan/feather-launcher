@@ -11,6 +11,7 @@ Thanks for helping. Bug fixes, fixes for a particular phone, and small improveme
 - **Open an issue first** for anything bigger than a bug fix, so we can agree on the approach before you spend time on it.
 - **Keep it focused:** one change per pull request, in the style of the code around it.
 - **Test on a phone or emulator,** ideally a small screen and Android 11 as well (Feather supports Android 11 and newer).
+- **Run the tests** with `./gradlew test` (they run on your computer, no phone needed). Every pull request runs them too. A fix for a bug that a test could catch comes with that test; see `app/src/test`.
 - **Describe what changed and how you tested it** in the pull request.
 
 ## How screens work

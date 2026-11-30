@@ -1,0 +1,145 @@
+# Expected sun times from astral (github.com/sffjunkie/astral, NOAA's method), to check Zmanim.
+# place,lat,lon,zone,date,event,local time (none: the sun doesn't get there that day)
+# Tromso's sunrise and sunset on 2026-01-15 are left out: the polar night ends that day, with the sun up for under an hour, and methods disagree on whether it clears the horizon.
+New York,40.7128,-74.006,America/New_York,2026-01-15,sunrise,07:18:08
+New York,40.7128,-74.006,America/New_York,2026-01-15,sunset,16:53:10
+New York,40.7128,-74.006,America/New_York,2026-01-15,alos,05:51:26
+New York,40.7128,-74.006,America/New_York,2026-01-15,tzeis,17:37:57
+New York,40.7128,-74.006,America/New_York,2026-03-08,sunrise,07:19:06
+New York,40.7128,-74.006,America/New_York,2026-03-08,sunset,18:54:58
+New York,40.7128,-74.006,America/New_York,2026-03-08,alos,05:58:06
+New York,40.7128,-74.006,America/New_York,2026-03-08,tzeis,19:35:57
+New York,40.7128,-74.006,America/New_York,2026-06-21,sunrise,05:25:17
+New York,40.7128,-74.006,America/New_York,2026-06-21,sunset,20:30:29
+New York,40.7128,-74.006,America/New_York,2026-06-21,alos,03:35:33
+New York,40.7128,-74.006,America/New_York,2026-06-21,tzeis,21:21:36
+New York,40.7128,-74.006,America/New_York,2026-09-23,sunrise,06:44:51
+New York,40.7128,-74.006,America/New_York,2026-09-23,sunset,18:51:08
+New York,40.7128,-74.006,America/New_York,2026-09-23,alos,05:23:03
+New York,40.7128,-74.006,America/New_York,2026-09-23,tzeis,19:32:05
+New York,40.7128,-74.006,America/New_York,2026-11-01,sunrise,06:26:38
+New York,40.7128,-74.006,America/New_York,2026-11-01,sunset,16:51:56
+New York,40.7128,-74.006,America/New_York,2026-11-01,alos,05:03:41
+New York,40.7128,-74.006,America/New_York,2026-11-01,tzeis,17:34:21
+New York,40.7128,-74.006,America/New_York,2026-12-21,sunrise,07:16:51
+New York,40.7128,-74.006,America/New_York,2026-12-21,sunset,16:31:33
+New York,40.7128,-74.006,America/New_York,2026-12-21,alos,05:48:04
+New York,40.7128,-74.006,America/New_York,2026-12-21,tzeis,17:17:35
+Jerusalem,31.7683,35.2137,Asia/Jerusalem,2026-01-15,sunrise,06:39:43
+Jerusalem,31.7683,35.2137,Asia/Jerusalem,2026-01-15,sunset,16:57:32
+Jerusalem,31.7683,35.2137,Asia/Jerusalem,2026-01-15,alos,05:22:59
+Jerusalem,31.7683,35.2137,Asia/Jerusalem,2026-01-15,tzeis,17:36:53
+Jerusalem,31.7683,35.2137,Asia/Jerusalem,2026-03-08,sunrise,05:58:25
+Jerusalem,31.7683,35.2137,Asia/Jerusalem,2026-03-08,sunset,17:41:52
+Jerusalem,31.7683,35.2137,Asia/Jerusalem,2026-03-08,alos,04:46:16
+Jerusalem,31.7683,35.2137,Asia/Jerusalem,2026-03-08,tzeis,18:18:24
+Jerusalem,31.7683,35.2137,Asia/Jerusalem,2026-06-21,sunrise,05:34:22
+Jerusalem,31.7683,35.2137,Asia/Jerusalem,2026-06-21,sunset,19:47:30
+Jerusalem,31.7683,35.2137,Asia/Jerusalem,2026-06-21,alos,04:06:18
+Jerusalem,31.7683,35.2137,Asia/Jerusalem,2026-06-21,tzeis,20:30:15
+Jerusalem,31.7683,35.2137,Asia/Jerusalem,2026-09-23,sunrise,06:28:04
+Jerusalem,31.7683,35.2137,Asia/Jerusalem,2026-09-23,sunset,18:34:34
+Jerusalem,31.7683,35.2137,Asia/Jerusalem,2026-09-23,alos,05:15:31
+Jerusalem,31.7683,35.2137,Asia/Jerusalem,2026-09-23,tzeis,19:11:02
+Jerusalem,31.7683,35.2137,Asia/Jerusalem,2026-11-01,sunrise,05:55:26
+Jerusalem,31.7683,35.2137,Asia/Jerusalem,2026-11-01,sunset,16:49:32
+Jerusalem,31.7683,35.2137,Asia/Jerusalem,2026-11-01,alos,04:41:37
+Jerusalem,31.7683,35.2137,Asia/Jerusalem,2026-11-01,tzeis,17:27:08
+Jerusalem,31.7683,35.2137,Asia/Jerusalem,2026-12-21,sunrise,06:35:09
+Jerusalem,31.7683,35.2137,Asia/Jerusalem,2026-12-21,sunset,16:39:10
+Jerusalem,31.7683,35.2137,Asia/Jerusalem,2026-12-21,alos,05:16:57
+Jerusalem,31.7683,35.2137,Asia/Jerusalem,2026-12-21,tzeis,17:19:22
+London,51.5072,-0.1276,Europe/London,2026-01-15,sunrise,07:59:47
+London,51.5072,-0.1276,Europe/London,2026-01-15,sunset,16:20:28
+London,51.5072,-0.1276,Europe/London,2026-01-15,alos,06:11:31
+London,51.5072,-0.1276,Europe/London,2026-01-15,tzeis,17:17:19
+London,51.5072,-0.1276,Europe/London,2026-03-08,sunrise,06:30:45
+London,51.5072,-0.1276,Europe/London,2026-03-08,sunset,17:52:41
+London,51.5072,-0.1276,Europe/London,2026-03-08,alos,04:51:46
+London,51.5072,-0.1276,Europe/London,2026-03-08,tzeis,18:42:37
+London,51.5072,-0.1276,Europe/London,2026-06-21,sunrise,04:43:27
+London,51.5072,-0.1276,Europe/London,2026-06-21,sunset,21:21:12
+London,51.5072,-0.1276,Europe/London,2026-06-21,alos,none
+London,51.5072,-0.1276,Europe/London,2026-06-21,tzeis,22:36:54
+London,51.5072,-0.1276,Europe/London,2026-09-23,sunrise,06:48:22
+London,51.5072,-0.1276,Europe/London,2026-09-23,sunset,18:56:25
+London,51.5072,-0.1276,Europe/London,2026-09-23,alos,05:07:24
+London,51.5072,-0.1276,Europe/London,2026-09-23,tzeis,19:46:26
+London,51.5072,-0.1276,Europe/London,2026-11-01,sunrise,06:54:10
+London,51.5072,-0.1276,Europe/London,2026-11-01,sunset,16:33:10
+London,51.5072,-0.1276,Europe/London,2026-11-01,alos,05:12:32
+London,51.5072,-0.1276,Europe/London,2026-11-01,tzeis,17:25:28
+London,51.5072,-0.1276,Europe/London,2026-12-21,sunrise,08:04:06
+London,51.5072,-0.1276,Europe/London,2026-12-21,sunset,15:53:03
+London,51.5072,-0.1276,Europe/London,2026-12-21,alos,06:11:58
+London,51.5072,-0.1276,Europe/London,2026-12-21,tzeis,16:52:24
+Los Angeles,34.0522,-118.2437,America/Los_Angeles,2026-01-15,sunrise,06:58:29
+Los Angeles,34.0522,-118.2437,America/Los_Angeles,2026-01-15,sunset,17:06:45
+Los Angeles,34.0522,-118.2437,America/Los_Angeles,2026-01-15,alos,05:39:41
+Los Angeles,34.0522,-118.2437,America/Los_Angeles,2026-01-15,tzeis,17:47:13
+Los Angeles,34.0522,-118.2437,America/Los_Angeles,2026-03-08,sunrise,07:12:42
+Los Angeles,34.0522,-118.2437,America/Los_Angeles,2026-03-08,sunset,18:55:04
+Los Angeles,34.0522,-118.2437,America/Los_Angeles,2026-03-08,alos,05:58:39
+Los Angeles,34.0522,-118.2437,America/Los_Angeles,2026-03-08,tzeis,19:32:33
+Los Angeles,34.0522,-118.2437,America/Los_Angeles,2026-06-21,sunrise,05:42:18
+Los Angeles,34.0522,-118.2437,America/Los_Angeles,2026-06-21,sunset,20:07:26
+Los Angeles,34.0522,-118.2437,America/Los_Angeles,2026-06-21,alos,04:10:07
+Los Angeles,34.0522,-118.2437,America/Los_Angeles,2026-06-21,tzeis,20:51:51
+Los Angeles,34.0522,-118.2437,America/Los_Angeles,2026-09-23,sunrise,06:42:07
+Los Angeles,34.0522,-118.2437,America/Los_Angeles,2026-09-23,sunset,18:47:50
+Los Angeles,34.0522,-118.2437,America/Los_Angeles,2026-09-23,alos,05:27:36
+Los Angeles,34.0522,-118.2437,America/Los_Angeles,2026-09-23,tzeis,19:25:16
+Los Angeles,34.0522,-118.2437,America/Los_Angeles,2026-11-01,sunrise,06:12:55
+Los Angeles,34.0522,-118.2437,America/Los_Angeles,2026-11-01,sunset,16:59:39
+Los Angeles,34.0522,-118.2437,America/Los_Angeles,2026-11-01,alos,04:57:07
+Los Angeles,34.0522,-118.2437,America/Los_Angeles,2026-11-01,tzeis,17:38:18
+Los Angeles,34.0522,-118.2437,America/Los_Angeles,2026-12-21,sunrise,06:54:55
+Los Angeles,34.0522,-118.2437,America/Los_Angeles,2026-12-21,sunset,16:47:29
+Los Angeles,34.0522,-118.2437,America/Los_Angeles,2026-12-21,alos,05:34:30
+Los Angeles,34.0522,-118.2437,America/Los_Angeles,2026-12-21,tzeis,17:28:54
+Melbourne,-37.8136,144.9631,Australia/Melbourne,2026-01-15,sunrise,06:14:44
+Melbourne,-37.8136,144.9631,Australia/Melbourne,2026-01-15,sunset,20:43:40
+Melbourne,-37.8136,144.9631,Australia/Melbourne,2026-01-15,alos,04:38:29
+Melbourne,-37.8136,144.9631,Australia/Melbourne,2026-01-15,tzeis,21:29:40
+Melbourne,-37.8136,144.9631,Australia/Melbourne,2026-03-08,sunrise,07:11:22
+Melbourne,-37.8136,144.9631,Australia/Melbourne,2026-03-08,sunset,19:49:57
+Melbourne,-37.8136,144.9631,Australia/Melbourne,2026-03-08,alos,05:51:22
+Melbourne,-37.8136,144.9631,Australia/Melbourne,2026-03-08,tzeis,20:29:45
+Melbourne,-37.8136,144.9631,Australia/Melbourne,2026-06-21,sunrise,07:35:52
+Melbourne,-37.8136,144.9631,Australia/Melbourne,2026-06-21,sunset,17:07:53
+Melbourne,-37.8136,144.9631,Australia/Melbourne,2026-06-21,alos,06:11:08
+Melbourne,-37.8136,144.9631,Australia/Melbourne,2026-06-21,tzeis,17:51:41
+Melbourne,-37.8136,144.9631,Australia/Melbourne,2026-09-23,sunrise,06:08:58
+Melbourne,-37.8136,144.9631,Australia/Melbourne,2026-09-23,sunset,18:16:59
+Melbourne,-37.8136,144.9631,Australia/Melbourne,2026-09-23,alos,04:50:45
+Melbourne,-37.8136,144.9631,Australia/Melbourne,2026-09-23,tzeis,18:56:21
+Melbourne,-37.8136,144.9631,Australia/Melbourne,2026-11-01,sunrise,06:13:51
+Melbourne,-37.8136,144.9631,Australia/Melbourne,2026-11-01,sunset,19:54:08
+Melbourne,-37.8136,144.9631,Australia/Melbourne,2026-11-01,alos,04:47:26
+Melbourne,-37.8136,144.9631,Australia/Melbourne,2026-11-01,tzeis,20:36:39
+Melbourne,-37.8136,144.9631,Australia/Melbourne,2026-12-21,sunrise,05:54:36
+Melbourne,-37.8136,144.9631,Australia/Melbourne,2026-12-21,sunset,20:41:27
+Melbourne,-37.8136,144.9631,Australia/Melbourne,2026-12-21,alos,04:13:49
+Melbourne,-37.8136,144.9631,Australia/Melbourne,2026-12-21,tzeis,21:29:16
+Tromso,69.6492,18.9553,Europe/Oslo,2026-01-15,alos,06:36:13
+Tromso,69.6492,18.9553,Europe/Oslo,2026-01-15,tzeis,15:31:48
+Tromso,69.6492,18.9553,Europe/Oslo,2026-03-08,sunrise,06:38:51
+Tromso,69.6492,18.9553,Europe/Oslo,2026-03-08,sunset,17:12:54
+Tromso,69.6492,18.9553,Europe/Oslo,2026-03-08,alos,03:36:17
+Tromso,69.6492,18.9553,Europe/Oslo,2026-03-08,tzeis,18:42:48
+Tromso,69.6492,18.9553,Europe/Oslo,2026-06-21,sunrise,none
+Tromso,69.6492,18.9553,Europe/Oslo,2026-06-21,sunset,none
+Tromso,69.6492,18.9553,Europe/Oslo,2026-06-21,alos,none
+Tromso,69.6492,18.9553,Europe/Oslo,2026-06-21,tzeis,none
+Tromso,69.6492,18.9553,Europe/Oslo,2026-09-23,sunrise,06:28:21
+Tromso,69.6492,18.9553,Europe/Oslo,2026-09-23,sunset,18:42:40
+Tromso,69.6492,18.9553,Europe/Oslo,2026-09-23,alos,03:05:05
+Tromso,69.6492,18.9553,Europe/Oslo,2026-09-23,tzeis,20:14:04
+Tromso,69.6492,18.9553,Europe/Oslo,2026-11-01,sunrise,08:11:08
+Tromso,69.6492,18.9553,Europe/Oslo,2026-11-01,sunset,14:42:56
+Tromso,69.6492,18.9553,Europe/Oslo,2026-11-01,alos,04:57:30
+Tromso,69.6492,18.9553,Europe/Oslo,2026-11-01,tzeis,16:27:32
+Tromso,69.6492,18.9553,Europe/Oslo,2026-12-21,sunrise,none
+Tromso,69.6492,18.9553,Europe/Oslo,2026-12-21,sunset,none
+Tromso,69.6492,18.9553,Europe/Oslo,2026-12-21,alos,06:51:36
+Tromso,69.6492,18.9553,Europe/Oslo,2026-12-21,tzeis,14:43:28
