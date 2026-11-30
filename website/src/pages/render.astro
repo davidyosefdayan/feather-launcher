@@ -1,0 +1,32 @@
+---
+// Draws one still of the 3D phone on a transparent background, for scripts/renders.mjs:
+// /render?shot=home-light&rx=0&ry=-0.3&rz=0&press=5,3
+// The frame is 80 x 150 mm around the phone. Left out of the built site (see package.json).
+import { getImage } from "astro:assets";
+import { keypad } from "../assets";
+import { stills } from "../tour";
+const names = Object.keys(keypad);
+const urls = await Promise.all(names.map(async (n) => (await getImage({ src: keypad[n], width: 480, format: "webp", quality: 90 })).src));
+---
+<html><head><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+@font-face { font-family: Jura; font-weight: 300; src: url(/fonts/jura-latin-300-normal.woff2) format("woff2"); }
+@font-face { font-family: Jura; font-weight: 400; src: url(/fonts/jura-latin-400-normal.woff2) format("woff2"); }
+html,body{margin:0;height:100%;background:transparent}
+canvas{width:100vw;height:100vh;display:block}
+</style></head><body>
+<canvas id="c" data-names={JSON.stringify(names)} data-urls={JSON.stringify(urls)} data-stills={JSON.stringify(stills)}></canvas>
+<script>
+import { createPhone, VIEW_MM } from "../scripts/phone3d";
+const c = document.getElementById("c") as HTMLCanvasElement;
+const q = new URLSearchParams(location.search);
+const names: string[] = JSON.parse(c.dataset.names!), urls: string[] = JSON.parse(c.dataset.urls!);
+const p = await createPhone(c, [urls[Math.max(0, names.indexOf(q.get("shot") ?? "home-light"))]]);
+await p.ready();
+p.setPose({ rx: +(q.get("rx") ?? 0), ry: +(q.get("ry") ?? 0), rz: +(q.get("rz") ?? 0) });
+p.setView({ zoom: VIEW_MM / 150, cx: 0.5, cy: 0.5 });
+const down = (q.get("press") ?? "").split(",").filter(Boolean);
+for (let n = 0; n < 3; n++) { await new Promise((r) => requestAnimationFrame(r)); p.still(down); }
+document.title = "ready";
+</script>
+</body></html>

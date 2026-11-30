@@ -1,0 +1,9 @@
+---
+// The logo's handwritten line. Under a word it stretches to the word's width; it draws itself in
+// when it scrolls into view where the browser can do that, and is simply there otherwise.
+interface Props { d: string; viewBox: string; class?: string }
+const { d, viewBox, class: cls } = Astro.props;
+---
+<svg class:list={["quill", cls]} viewBox={viewBox} preserveAspectRatio="none" aria-hidden="true" fill="none">
+  <path d={d} pathLength="1" vector-effect="non-scaling-stroke" />
+</svg>
