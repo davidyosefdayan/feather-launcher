@@ -140,7 +140,11 @@ class KeyboardPage(private val s: SettingsActivity) {
 
     private fun forget() {
         s.confirm("Forget learned words?", "Feather Keyboard forgets the words it learned from your typing. Words you added stay.", "Forget", "Cancel") {
-            for (language in Language.ALL) TypingData.predictor(s, language).user.forgetLearned()
+            for (language in Language.ALL) TypingData.predictor(s, language).apply {
+                user.forgetLearned()
+                // Or the words just forgotten stay in its list of yours until the next one is learned.
+                ownWordsChanged()
+            }
             TypingData.saveNow()
             s.build()
         }

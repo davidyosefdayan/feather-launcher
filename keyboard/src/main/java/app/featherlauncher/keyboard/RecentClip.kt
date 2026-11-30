@@ -3,7 +3,6 @@ package app.featherlauncher.keyboard
 import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
-import android.os.Build
 import android.os.SystemClock
 
 /**
@@ -40,9 +39,12 @@ class RecentClip(context: Context, private val changed: () -> Unit) {
         return runCatching { manager?.primaryClip?.getItemAt(0)?.text?.toString() }.getOrNull()
     }
 
+    /**
+     * Copied from a password manager: shown as dots. The flag is named in Android 13, but
+     * password managers set it on older Android too.
+     */
     private fun isPrivate(description: ClipDescription?): Boolean =
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            description?.extras?.getBoolean(ClipDescription.EXTRA_IS_SENSITIVE) == true
+        description?.extras?.getBoolean("android.content.extra.IS_SENSITIVE") == true
 
     fun close() {
         manager?.removePrimaryClipChangedListener(listener)

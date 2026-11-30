@@ -43,6 +43,12 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
     private var mode = Mode.T9
     /** The text box only takes numbers (a phone number, a code). */
     private var numbersOnly = false
+    /** A box for a phone number: 0 held types +. */
+    private var phoneBox = false
+    /** A box for an amount that can have a decimal point (* types it) or a minus sign (# types it). */
+    private var decimalBox = false
+    private var signedBox = false
+    private var password = false
     /** No suggestions or composing: passwords, email addresses, web addresses. */
     private var plain = false
     private var learning = true
@@ -83,6 +89,12 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
     /** Keys pressed whose release this keyboard handles, and those already held long enough. */
     private val tracked = HashSet<Int>()
     private val held = HashSet<Int>()
+    /**
+     * Keys whose press the keyboard used (OK finishing a word, Delete, Left and Right through the
+     * words): their release is kept from the app too, or OK's release would open the keys on the
+     * screen, and Enter's move to the next box.
+     */
+    private val used = HashSet<Int>()
 
     /** abc and the 1 key: the key being pressed again to go through its characters. */
     private var tapKey = -1
@@ -291,7 +303,10 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
         val cls = info.inputType and InputType.TYPE_MASK_CLASS
         val variation = info.inputType and InputType.TYPE_MASK_VARIATION
         numbersOnly = cls == InputType.TYPE_CLASS_NUMBER || cls == InputType.TYPE_CLASS_PHONE || cls == InputType.TYPE_CLASS_DATETIME
-        val password = cls == InputType.TYPE_CLASS_TEXT && variation in PASSWORDS ||
+        phoneBox = cls == InputType.TYPE_CLASS_PHONE
+        decimalBox = cls == InputType.TYPE_CLASS_NUMBER && info.inputType and InputType.TYPE_NUMBER_FLAG_DECIMAL != 0
+        signedBox = cls == InputType.TYPE_CLASS_NUMBER && info.inputType and InputType.TYPE_NUMBER_FLAG_SIGNED != 0
+        password = cls == InputType.TYPE_CLASS_TEXT && variation in PASSWORDS ||
             cls == InputType.TYPE_CLASS_NUMBER && variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD
         val address = cls == InputType.TYPE_CLASS_TEXT && variation in ADDRESSES
         plain = password || address || cls == InputType.TYPE_NULL
@@ -518,10 +533,13 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
         autoSpace = false
         val selected = ic.getSelectedText(0)
         if (selected.isNullOrEmpty()) {
-            // A whole emoji or other two-part character at once.
-            val before = ic.getTextBeforeCursor(2, 0)
-            val n = if (before != null && before.length == 2 && Character.isSurrogatePair(before[0], before[1])) 2 else 1
-            ic.deleteSurroundingText(n, 0)
+            // A whole character at once: an emoji can be several (❤️ is two, ❤️‍🔥 five).
+            val before = ic.getTextBeforeCursor(16, 0)?.toString().orEmpty()
+            val n = if (before.isEmpty()) 1 else {
+                val chars = java.text.BreakIterator.getCharacterInstance().apply { setText(before) }
+                before.length - chars.preceding(before.length).coerceAtLeast(0)
+            }
+            ic.deleteSurroundingText(n.coerceAtLeast(1), 0)
         } else {
             ic.commitText("", 1)
         }
@@ -593,18 +611,21 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
                 }
                 showForKeys()
                 delete()
+                used += keyCode
                 return true
             }
             KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> if (!composer.isEmpty && composer.choices.size > 1) {
                 val forward = (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) != language.rightToLeft
                 composer.step(if (forward) 1 else -1)
                 showWord()
+                used += keyCode
                 return true
             }
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> if (!composer.isEmpty || tapKey != -1) {
                 finishTap()
                 finishWord()
                 updateShift()
+                used += keyCode
                 return true
             }
             KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> {
@@ -623,11 +644,14 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
             return true
         }
         // The app's shortcut for holding the key comes first; without one, the keyboard's own.
-        if (host?.onKeyHeld(this, keyCode, currentInputEditorInfo?.packageName) == true) return true
+        // Not in a password or number box, where a held number is always meant as the number.
+        if (!numbersOnly && !password && host?.onKeyHeld(this, keyCode, currentInputEditorInfo?.packageName) == true) return true
         when (keyCode) {
             // Held, a key types what's on it, as the numbers do: * and # are free for shortcuts.
             KeyEvent.KEYCODE_POUND -> { showForKeys(); typeText("#") }
             KeyEvent.KEYCODE_STAR -> { showForKeys(); typeText("*") }
+            // A phone number's + is 0 held, as on every phone.
+            KeyEvent.KEYCODE_0 -> { showForKeys(); typeText(if (phoneBox) "+" else "0") }
             else -> {
                 showForKeys()
                 typeText(('0' + (keyCode - KeyEvent.KEYCODE_0)).toString())
@@ -637,6 +661,7 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
     }
 
     override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+        if (used.remove(keyCode)) return true
         if (!tracked.remove(keyCode)) return super.onKeyUp(keyCode, event)
         if (held.remove(keyCode)) return true
         if (event.isCanceled) return true
@@ -683,8 +708,9 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
         val digit = keyCode - KeyEvent.KEYCODE_0
         if (mode == Mode.NUMBERS) {
             when (keyCode) {
-                KeyEvent.KEYCODE_POUND -> if (numbersOnly) typeText("#") else nextMode()
-                KeyEvent.KEYCODE_STAR -> typeText("*")
+                // In a box for an amount, * is the decimal point and # the minus sign.
+                KeyEvent.KEYCODE_POUND -> if (numbersOnly) typeText(if (signedBox) "-" else "#") else nextMode()
+                KeyEvent.KEYCODE_STAR -> typeText(if (decimalBox) "." else "*")
                 else -> typeText(digit.toString())
             }
             return

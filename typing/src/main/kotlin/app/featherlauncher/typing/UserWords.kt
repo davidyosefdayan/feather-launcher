@@ -18,6 +18,9 @@ class UserWords {
     var changed = false
         private set
 
+    /** What [write] gave couldn't be saved: it's still to be saved. */
+    fun notSaved() { changed = true }
+
     /** Words added in Settings, A to Z. */
     fun added(): List<String> = words.filterValues { it.added }.keys.sortedWith(String.CASE_INSENSITIVE_ORDER)
 

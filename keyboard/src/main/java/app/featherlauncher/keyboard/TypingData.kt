@@ -71,10 +71,11 @@ object TypingData {
             val text = predictor.user.write()
             val file = File(dir, "$code.txt")
             io.execute {
-                // Written beside it first, so a crash halfway never loses what was there.
+                // Written beside it first, so a crash halfway never loses what was there. A full
+                // phone can't take it: then it's tried again with the next change.
                 val temp = File(dir, "$code.txt.new")
-                temp.writeText(text)
-                temp.renameTo(file)
+                val saved = runCatching { temp.writeText(text) }.isSuccess && temp.renameTo(file)
+                if (!saved) main.post { predictor.user.notSaved() }
             }
         }
     }
