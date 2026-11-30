@@ -1,25 +1,17 @@
 // The hero and the tour on wide screens: one 3D phone stays on the stage while the page scrolls.
-// It stands up and moves to the right after the hero, then for each step it turns a little, shows
-// that step's screens and presses its keys. The words for each step are on the stage too, so they
+// It stands up and moves to the right after the hero, then each step looks at it its own way (see
+// src/tour.ts), shows that step's screens and presses its keys. The words for each step are on the stage too, so they
 // hold still while their step is on. Small screens, keypad browsers, browsers without WebGL and
 // people who ask for less motion keep the still pictures that are already on the page, and never
 // download three.js.
 
 import type { Pose, Presses, View } from "./phone3d";
 
-type Scene = { pose: Pose; view: View; presses: Presses; screen: number };
+type Scene = { pose: Pose; view: View; presses: Presses; screen: number; night: boolean };
 
 const clamp = (x: number, a = 0, b = 1) => Math.min(b, Math.max(a, x));
 const smooth = (a: number, b: number, x: number) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
-
-// How the phone stands through the tour: as tall as the window allows under the header, on the
-// right. `.step .still` in global.css places the still pictures with the same sums.
-const HEADER = 92, PHONE_MM = 127.5, VIEW_MM = 200;
-function standView(): View {
-  const room = 0.97 * innerHeight - HEADER;
-  return { zoom: (room / innerHeight) * (VIEW_MM / PHONE_MM), cx: 0.7, cy: (HEADER + room / 2) / innerHeight };
-}
 
 function webgl() {
   try { return !!document.createElement("canvas").getContext("webgl2"); } catch { return false; }
@@ -37,6 +29,7 @@ export async function startTour() {
   const hero = acts[0].querySelector<HTMLElement>(".hero-copy")!;
   const copies = acts.slice(1).map((act) => act.querySelector<HTMLElement>(".copy")!);
   const words = show.querySelector<HTMLElement>(".words")!;
+  const stage = show.querySelector<HTMLElement>(".stage")!;
   const washes = [...show.querySelectorAll<HTMLElement>(".wash > div")];
   const rail = show.querySelector<HTMLElement>(".rail");
   const marks = rail ? [...rail.querySelectorAll("a")] : [];
@@ -46,8 +39,6 @@ export async function startTour() {
   const phone = await createPhone(canvas, JSON.parse(show.dataset.screens!));
   await phone.ready();
 
-  let stand = standView();
-  const view = (i: number) => (i === 0 ? scenes[0].view : stand);
   // Styles are only written when they change, so a still page costs nothing.
   const written = new Map<HTMLElement, string>();
   const write = (el: HTMLElement, opacity: number, shift?: number) => {
@@ -66,10 +57,11 @@ export async function startTour() {
 
     // The phone rests on each part and moves in the stretch between two parts.
     const i = Math.min(Math.floor(f), last - 1), t = smooth(0.16, 0.84, f - i);
-    const a = scenes[i], b = scenes[i + 1], from = view(i), to = view(i + 1);
+    const a = scenes[i], b = scenes[i + 1], from = a.view, to = b.view;
     phone.setPose({ rx: mix(a.pose.rx, b.pose.rx, t), ry: mix(a.pose.ry, b.pose.ry, t), rz: mix(a.pose.rz, b.pose.rz, t) });
     phone.setView({ zoom: mix(from.zoom, to.zoom, t), cx: mix(from.cx, to.cx, t), cy: mix(from.cy, to.cy, t) });
     washes.forEach((wash, j) => write(wash, j === i ? 1 - t : j === i + 1 ? t : 0));
+    stage.classList.toggle("night", (t < 0.5 ? a : b).night);
 
     const n = Math.round(f);
     phone.setPresses(Math.abs(f - n) < 0.22 ? scenes[n].presses : []);
@@ -98,7 +90,7 @@ export async function startTour() {
     requestAnimationFrame(loop);
   };
   const start = () => { if (!running && live() && visible) { running = true; requestAnimationFrame(loop); } };
-  const fit = () => { stand = standView(); phone.resize(); };
+  const fit = () => phone.resize();
   const setLive = () => {
     const on = live();
     show.classList.toggle("live", on);

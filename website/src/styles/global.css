@@ -117,6 +117,11 @@ p { margin: 0; text-wrap: pretty; }
   background: radial-gradient(closest-side, rgba(143, 205, 240, .5), rgba(143, 205, 240, 0));
   background: radial-gradient(closest-side, color-mix(in srgb, var(--tint) 50%, transparent), color-mix(in srgb, var(--tint) 30%, transparent) 38%, color-mix(in srgb, var(--tint) 10%, transparent) 70%, transparent);
 }
+.act.night { margin-top: 56px; padding-bottom: 24px; background: var(--night); }
+.copy.night { color: #fff; }
+.copy.night .text { color: #c3d8e2; }
+.copy.night .name { color: var(--sky); }
+.copy.night .name span { color: rgba(255, 255, 255, .45); }
 .wide-only { display: none; }
 .rail, .wash, .words { display: none; }
 
@@ -133,7 +138,9 @@ p { margin: 0; text-wrap: pretty; }
   /* The washes of color: one low behind the hero's phone, one around the phone in the tour. Each
      fades to nothing inside its own box, so no edge ever shows. */
   .hero, .wash > :first-child { background: radial-gradient(ellipse 44% 60% at 50% 100%, color-mix(in srgb, var(--tint) 55%, transparent), color-mix(in srgb, var(--tint) 30%, transparent) 40%, color-mix(in srgb, var(--tint) 9%, transparent) 72%, transparent); }
-  .step, .wash > div { background: radial-gradient(ellipse 30% 46% at 70% 54%, color-mix(in srgb, var(--tint) 50%, transparent), color-mix(in srgb, var(--tint) 30%, transparent) 38%, color-mix(in srgb, var(--tint) 10%, transparent) 70%, transparent); }
+  .step, .wash > div { --at: 70%; background: radial-gradient(ellipse 30% 46% at var(--at) 54%, color-mix(in srgb, var(--tint) 50%, transparent), color-mix(in srgb, var(--tint) 30%, transparent) 38%, color-mix(in srgb, var(--tint) 10%, transparent) 70%, transparent); }
+  /* Dark mode: the whole stage turns dark, with a little light behind the phone so its edge shows. */
+  .step.night, .wash > .night { margin: 0; padding: 0; background: radial-gradient(ellipse 30% 46% at var(--at) 54%, rgba(92, 195, 228, .22), rgba(92, 195, 228, .08) 55%, rgba(92, 195, 228, 0)), var(--night); }
   .still::before { display: none; }
 
   .hero { border-bottom: 1px solid rgba(11, 37, 48, .07); }
@@ -144,10 +151,9 @@ p { margin: 0; text-wrap: pretty; }
   .fine { margin-top: 1.6vh; }
 
   /* A still picture is 150mm high around a 127.5mm phone. The hero's is sized and placed from its
-     scene in src/tour.ts. A step's phone is as tall as the window allows under the header, the
-     same sums as standView in scripts/tour.ts. */
+     scene in src/tour.ts. A step's shows the whole phone standing, as `stand` there does. */
   .act .still { position: absolute; left: calc(var(--cx) * 100%); top: calc(var(--cy) * 100%); width: auto; max-width: none; margin: 0; height: calc(var(--zoom) * 75vh); aspect-ratio: 80 / 150; transform: translate(-50%, -50%); }
-  .step .still { left: 70%; top: calc(92px + (97vh - 92px) / 2); height: calc((97vh - 92px) * 150 / 127.5); }
+  .step { --zoom: 1.3; --cx: .7; --cy: .534; }
   .act .still img { width: auto; height: 100%; max-width: none; }
 
   .copy { position: absolute; left: var(--edge); top: 50%; width: min(480px, 41vw); transform: translateY(calc(-50% + var(--shift, 0px))); }
@@ -182,12 +188,15 @@ p { margin: 0; text-wrap: pretty; }
 .live .wash, .live .words { display: block; position: absolute; top: 0; left: 0; width: 100%; height: 100%; }
 .live .wash > div { position: absolute; top: 0; left: 0; width: 100%; height: 100%; opacity: 0; }
 .live .copy { will-change: transform, opacity; }
-.live .rail { display: flex; gap: 6px; position: absolute; left: var(--edge); bottom: 5vh; opacity: 0; transition: opacity .3s ease; }
+/* The steps, as short bars down the right edge. */
+.live .rail { display: flex; flex-direction: column; gap: 6px; position: absolute; right: 14px; top: 50%; transform: translateY(-50%); opacity: 0; transition: opacity .3s ease; }
 .live .rail.on { opacity: 1; pointer-events: auto; }
-.rail a { display: block; padding: 12px 0; }
-.rail a::before { content: ""; display: block; width: 22px; height: 3px; border-radius: 2px; background: rgba(11, 37, 48, .16); transition: width .35s var(--ease), background-color .2s ease; }
+.rail a { display: block; padding: 0 10px; }
+.rail a::before { content: ""; display: block; width: 3px; height: 20px; border-radius: 2px; background: rgba(11, 37, 48, .16); transition: height .35s var(--ease), background-color .2s ease; }
 .rail a:hover::before { background: rgba(11, 37, 48, .4); }
-.rail a.cur::before { width: 46px; background: var(--ocean); }
+.rail a.cur::before { height: 40px; background: var(--ocean); }
+.stage.night .rail a::before { background: rgba(255, 255, 255, .22); }
+.stage.night .rail a.cur::before { background: var(--sky); }
 .rail span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* ---------- Sections after the tour ---------- */
@@ -238,7 +247,8 @@ p { margin: 0; text-wrap: pretty; }
   /* The phone on the left and the words on the right. */
   .tile.flip { grid-template-columns: auto minmax(0, 1fr); column-gap: 72px; padding: 0 64px 0 120px; }
   .tile.flip::before { background: linear-gradient(270deg, rgba(4, 18, 26, .55) 0%, rgba(4, 18, 26, 0) 60%); }
-  .tile.flip .device { order: -1; }
+  .tile.flip .device, .tile.flip .pair { order: -1; }
+  .tile.flip.on-light::before { background: linear-gradient(270deg, rgba(255, 255, 255, .7) 0%, rgba(255, 255, 255, 0) 60%); }
 }
 @supports (animation-timeline: view()) {
   @media (prefers-reduced-motion: no-preference) {

@@ -23,7 +23,7 @@ const shots = [...new Set(scenes.flatMap((s) => s.frames))];
 const screens = await Promise.all(shots.map(async (shot) => (await getImage({ src: keypad[shot], width: 480, format: "webp", quality: 90 })).src));
 const heroTint = "#8fcdf0";
 const tour = JSON.stringify(scenes.map((s) => ({
-  pose: s.pose, view: s.view,
+  pose: s.pose, view: s.view, night: "night" in s && !!s.night,
   screen: shots.indexOf(s.frames[0]),
   presses: s.beats.map((b) => ({ keys: b.keys, seconds: b.seconds, ...(b.frame === undefined ? {} : { screen: shots.indexOf(s.frames[b.frame]) }) })),
 })));
@@ -50,7 +50,6 @@ const place = (s: { view: { zoom: number; cx: number; cy: number } }) =>
 const credits = [
   ["Luca Zanon", "https://unsplash.com/photos/X0OoHrPvgXE"],
   ["Julien Moreau", "https://unsplash.com/photos/688Fna1pwOQ"],
-  ["Stefanus Martanto Setyo Husodo", "https://unsplash.com/photos/74ytEYcOJDc"],
   ["Nitish Kadam", "https://unsplash.com/photos/L1B7G6XmG_8"],
   ["Griffin Keller", "https://unsplash.com/photos/-mNvCsNlsSE"],
   ["Elliott Engelmann", "https://unsplash.com/photos/DjlKxYFJlTc"],
@@ -93,7 +92,9 @@ const description = "Feather is a home screen for Android phones with a keypad. 
          the page scrolls; everywhere else each part shows its own still picture of the phone. -->
     <div class="show" data-screens={JSON.stringify(screens)} data-tour={tour}>
       <div class="stage">
-        <div class="wash" aria-hidden="true">{scenes.map((s) => <div style={`--tint:${"tint" in s ? s.tint : heroTint}`}></div>)}</div>
+        <div class="wash" aria-hidden="true">
+          {scenes.map((s) => <div class:list={{ night: "night" in s && s.night }} style={`--tint:${"tint" in s ? s.tint : heroTint}`}></div>)}
+        </div>
         <canvas class="gl" aria-hidden="true"></canvas>
         <div class="words"></div>
         <nav class="rail" aria-label="Features">
@@ -121,8 +122,8 @@ const description = "Feather is a home screen for Android phones with a keypad. 
         </section>
 
         {steps.map((s, i) => (
-          <section class="act step" id={s.id} style={`--tint:${s.tint}`}>
-            <div class="copy">
+          <section class:list={["act step", { night: s.night }]} id={s.id} style={`--tint:${s.tint}`}>
+            <div class:list={["copy", { night: s.night }]}>
               <p class="name"><span>{String(i + 1).padStart(2, "0")}</span>{s.name}</p>
               <h2>{s.title}</h2>
               <p class="text">{s.text}</p>
@@ -139,7 +140,7 @@ const description = "Feather is a home screen for Android phones with a keypad. 
       <div class="wrap">
         <div class="head">
           <h2>Make it <span class="mark">yours<Quill viewBox="0 0 600 44" d={line} /></span></h2>
-          <p>Sort your apps into categories, choose a wallpaper and turn on dark mode.</p>
+          <p>Sort your apps into categories and choose your wallpaper.</p>
         </div>
         <div class="tiles">
           <article class="tile wide">
@@ -153,21 +154,16 @@ const description = "Feather is a home screen for Android phones with a keypad. 
               <Device src={renders["apps-all"]} alt="The app list with all apps in one list" />
             </div>
           </article>
-          <article class="tile half on-light">
-            <Picture class="tile-bg" src={photos.tower} alt="" formats={["avif", "webp"]} widths={[600, 1200]} sizes="(min-width: 900px) 600px, 100vw" />
+          <article class="tile wide flip on-light">
+            <Picture class="tile-bg" src={photos.tower} alt="" formats={["avif", "webp"]} widths={[800, 1600]} sizes="(min-width: 1280px) 1200px, 100vw" />
             <div class="tile-text">
               <h3>Wallpapers</h3>
               <p>Choose a photo or a color. Photo Shuffle changes your wallpaper every hour, every day or each time the screen turns on.</p>
             </div>
-            <Device src={renders["front-shuffle"]} alt="Photo Shuffle in the wallpaper settings" />
-          </article>
-          <article class="tile half">
-            <Picture class="tile-bg" src={photos.deep} alt="" formats={["avif", "webp"]} widths={[600, 1200]} sizes="(min-width: 900px) 600px, 100vw" />
-            <div class="tile-text">
-              <h3>Dark mode</h3>
-              <p>Dark icons and a dimmed wallpaper. Dark mode can match your phone, and it can have its own wallpaper.</p>
+            <div class="pair">
+              <Device src={renders["wallpaper-shuffle"]} alt="Photo Shuffle in the wallpaper settings" />
+              <Device src={renders["wallpaper-picker"]} alt="The wallpaper picker" />
             </div>
-            <Device src={renders["front-home-dark"]} alt="The home screen in dark mode" />
           </article>
         </div>
       </div>

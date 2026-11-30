@@ -8,7 +8,7 @@ export type Pose = { rx: number; ry: number; rz: number };
 export type View = { zoom: number; cx: number; cy: number };
 /** Keys held for a time, one after the other, then again from the start. */
 // Keys pressed in turn, on a loop. A step that names a screen switches the phone to it as the step starts.
-export type Presses = { keys: string[]; seconds: number; screen?: number }[];
+export type Presses = { keys: string[]; seconds: number; screen?: number; slow?: boolean }[];
 
 /** How much of the scene the canvas height shows at zoom 1. The phone is 127.5 tall. */
 export const VIEW_MM = 200;
@@ -272,10 +272,10 @@ export async function createPhone(canvas: HTMLCanvasElement, screens: string[]) 
   const view: View = { zoom: 1, cx: 0.5, cy: 0.5 };
   const lean = { x: 0, y: 0 };
 
-  /** Fades to another screenshot: slowly between parts of the page, quickly when a key press changes the screen. */
-  function setScreen(i: number, quick = false) {
+  /** Fades to another screenshot. A key press changes the screen at once; other changes take their time. */
+  function setScreen(i: number, rate = 3.5) {
     if (i === shown || !textures[i]) return;
-    speed = quick ? 16 : 3.5;
+    speed = rate;
     under.map = textures[shown];
     over.map = textures[i];
     over.opacity = 0;
@@ -330,7 +330,7 @@ export async function createPhone(canvas: HTMLCanvasElement, screens: string[]) 
     const dt = Math.min((now - last) / 1000, 0.05); last = now;
     clock += dt;
     const at = step();
-    if (at?.screen !== undefined) setScreen(at.screen, true);
+    if (at?.screen !== undefined) setScreen(at.screen, at.slow ? 1.5 : 16);
     if (fade < 1) {
       fade = Math.min(1, fade + dt * speed);
       over.opacity = fade;

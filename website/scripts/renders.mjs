@@ -35,9 +35,13 @@ ws.addEventListener("message", (e) => {
 });
 const send = (method, params = {}) => new Promise((r) => { const i = ++id; pending.set(i, r); ws.send(JSON.stringify({ id: i, method, params })); });
 const evaluate = async (expression) => (await send("Runtime.evaluate", { expression, returnByValue: true })).result.value;
+// Opens a page and waits until that page (not the one before it) says it has drawn.
 const open = async (url) => {
   await send("Page.navigate", { url });
-  for (let i = 0; i < 100 && (await evaluate("document.title")) !== "ready"; i++) await sleep(150);
+  for (let i = 0; i < 100; i++) {
+    if ((await evaluate("location.href + ' ' + document.title")) === `${url} ready`) break;
+    await sleep(150);
+  }
   await sleep(200);
 };
 
