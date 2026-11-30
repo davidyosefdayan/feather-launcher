@@ -199,7 +199,9 @@ class KeySettings(private val s: SettingsActivity) {
         }
         explain(draft)?.let { content.addView(Components.footnote(s, p, it)) }
 
-        val asShortcut = key?.let { KeyShortcut(it, draft.press, draft.action ?: KeyAction(ActionType.FLASHLIGHT), draft.scope, draft.keyCode2, draft.app) }
+        // The app only counts for One app, as when it's saved, so the check finds what saving replaces.
+        val asShortcut = key?.let { KeyShortcut(it, draft.press, draft.action ?: KeyAction(ActionType.FLASHLIGHT), draft.scope, draft.keyCode2,
+            draft.app.takeIf { draft.scope == Scope.APP }) }
         val conflict = asShortcut?.let { sc -> shortcuts.list.firstOrNull { it != draft.original && shortcuts.sameTrigger(it, sc) } }
         val replaces = conflict?.let { "${KeyShortcuts.describe(it)} is already set to ${KeyShortcuts.describe(it.action, ::appLabel)}." }
 
