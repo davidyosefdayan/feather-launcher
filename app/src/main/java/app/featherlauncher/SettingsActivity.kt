@@ -38,7 +38,22 @@ class SettingsActivity : Activity() {
         MAIN("Settings"), APPEARANCE("Appearance"), HOME("Home screen"), GRID("App grid"), APP_LIST("App list"), CALENDAR("Calendar and times"), KEYS("Gestures and keys"), SEARCH("Search"),
         LIMITS("App limits"), LIMIT("App limit"), NOTIFICATIONS("Notifications"), HIDDEN("Hidden apps"), SHORTCUT("Shortcut"),
         FILTER("Filter"), NOTIFICATION_HISTORY("Hidden notifications"), KEYBOARD("Keyboard"), WORDS("Your words"), FEEDBACK("Send feedback"),
+        FIND(SettingsSearch.HINT),
     }
+
+    /** What's typed in Search settings, kept while the page is drawn again. */
+    internal var findQuery = ""
+    /** Search settings was opened from the keypad: the keys type into it, with no on-screen keyboard. */
+    internal var findFromKeypad = false
+    /** The setting last opened from Search settings, which has the keypad's highlight on coming back. */
+    internal var findPicked: String? = null
+    /** The page a setting was opened on from Search settings: Back there goes back to the results. */
+    private var findOpened: Page? = null
+    /** Opened from Smart Search to a page behind the hidden apps PIN: asked once the page is up. */
+    private var askPinFor: SettingsIndex.Entry? = null
+    /** The setting to show once its page is drawn. */
+    private var showing: SettingsIndex.Entry? = null
+    internal val insetTop get() = insets.top
 
     /** The notification filter open in its editor, and whether it's a new one. */
     internal var filterDraft: NotificationFilter? = null
@@ -111,6 +126,9 @@ class SettingsActivity : Activity() {
 
     internal fun open(next: Page) {
         scrolls[current] = scroll.scrollY
+        if (current == Page.FIND && next != Page.FIND) getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+            .hideSoftInputFromWindow(root.windowToken, 0)
+        if (next == Page.FIND) findOpened = null
         // Going back up returns to where that page was scrolled; a page opened afresh starts at the top.
         if (next == Page.MAIN) scrolls.keys.retainAll(setOf(Page.MAIN))
         if (next == Page.SHORTCUT || next == Page.FILTER || next == Page.NOTIFICATION_HISTORY) scrolls.remove(next)
@@ -126,6 +144,17 @@ class SettingsActivity : Activity() {
         repo = Launcher.repo(this)
         // Opened straight to one page (from the clock's menu, say); Back then closes Settings.
         intent.getStringExtra(EXTRA_PAGE)?.let { name -> Page.entries.firstOrNull { it.name == name }?.let { current = it; openedDirectly = true } }
+        // Opened from Smart Search: the setting picked, on its page. Hidden apps ask for their PIN first.
+        intent.getStringExtra(EXTRA_SETTING)?.let(SettingsIndex::find)?.let { entry ->
+            openedDirectly = true
+            val page = entry.page ?: Page.MAIN
+            if (page == Page.HIDDEN && prefs.hiddenPin != null) askPinFor = entry
+            else {
+                current = page
+                if (!entry.isPage) showing = entry
+                if (page == Page.FEEDBACK) feedbackFocus = true
+            }
+        }
         // Holding a number with no shortcut opens a new one for it; leaving goes back home.
         intent.getIntExtra(EXTRA_HOLD_KEY, 0).takeIf { it != 0 }?.let { key ->
             draft = ShortcutDraft(key, press = Press.LONG)
@@ -154,6 +183,7 @@ class SettingsActivity : Activity() {
         // The page is first drawn once the system bars' insets arrive, just before the first frame;
         // building it here too would only be thrown away.
         root.post { if (!::content.isInitialized) build() }
+        askPinFor?.let { entry -> root.post { openSetting(entry) } }
         if (intent.getBooleanExtra(EXTRA_UPDATE, false)) root.post { updatesSheet() }
     }
 
@@ -197,7 +227,7 @@ class SettingsActivity : Activity() {
         )
 
         val page = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val header = header(p)
+        val header = if (current == Page.FIND) SettingsSearch(this).header(p) else header(p)
         topBar = header
         page.addView(header)
         val tint = Ui.scrollTint(header, p.surface, p.surfaceScrolled)
@@ -232,6 +262,7 @@ class SettingsActivity : Activity() {
             Page.KEYBOARD -> KeyboardPage(this).build(p)
             Page.WORDS -> KeyboardPage(this).buildWords(p)
             Page.FEEDBACK -> FeedbackSettings(this).build(p)
+            Page.FIND -> SettingsSearch(this).build(p)
         }
         // Back where it was before the first frame shows, so the rebuilt page doesn't flash at the top.
         scroll.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
@@ -242,6 +273,34 @@ class SettingsActivity : Activity() {
                 return true
             }
         })
+        showing?.let {
+            showing = null
+            SettingsSearch(this).show(it, p)
+        }
+    }
+
+    /** Opens Search settings with [typed] in it. */
+    internal fun openFind(typed: String, fromKeypad: Boolean) {
+        findQuery = typed
+        findFromKeypad = fromKeypad
+        findPicked = null
+        open(Page.FIND)
+    }
+
+    /**
+     * Opens the page [entry] is on and shows it there. Hidden apps ask for their PIN first.
+     * [fromFind]: from Search settings, where Back comes back to.
+     */
+    internal fun openSetting(entry: SettingsIndex.Entry, fromFind: Boolean = false) {
+        val page = entry.page ?: return startSafely(Intent(this, WallpaperActivity::class.java))
+        val go = {
+            findOpened = if (fromFind) page else null
+            if (!entry.isPage) showing = entry
+            if (page == Page.FEEDBACK) feedbackFocus = true
+            open(page)
+        }
+        if (page == Page.HIDDEN && prefs.hiddenPin != null) PinPad.ask(this, palette, overlays, prefs.hiddenPin!!, "To change hidden apps") { go() }
+        else go()
     }
 
     private lateinit var topBar: LinearLayout
@@ -276,6 +335,9 @@ class SettingsActivity : Activity() {
     /** Back: takes a digit off the PIN pad, or closes what's open, or goes back a page. */
     private fun onBack() {
         if (PinPad.active?.takeIf { overlays.isShowing }?.back() == true) return
+        // On the search page from the keypad, Back takes off the last letter, as in Smart Search.
+        if (!overlays.isShowing && current == Page.FIND && findFromKeypad && findQuery.isNotEmpty() &&
+            SettingsSearch(this).type(null, delete = true)) return
         if (!overlays.dismiss()) back()
     }
 
@@ -285,10 +347,16 @@ class SettingsActivity : Activity() {
         if (openedDirectly) finish() else open(Page.KEYS)
     }
 
-    private fun back() {
-        if (openedDirectly && current != Page.SHORTCUT && current != Page.FILTER) return finish()
+    internal fun back() {
+        // Back from a setting opened from Search settings goes back to the results.
+        val up = if (current == findOpened) Page.FIND else Page.MAIN
+        if (openedDirectly && current != Page.SHORTCUT && current != Page.FILTER && current != Page.FIND && up != Page.FIND) return finish()
         when (current) {
-            Page.MAIN -> finish()
+            Page.MAIN -> if (up == Page.FIND) open(Page.FIND) else finish()
+            Page.FIND -> {
+                findQuery = ""
+                open(Page.MAIN)
+            }
             // Leaving the editor without saving drops the changes: asked first, if there are any.
             Page.SHORTCUT -> {
                 val leave = ::closeEditor
@@ -316,7 +384,7 @@ class SettingsActivity : Activity() {
             Page.FEEDBACK -> {
                 val leave = {
                     feedbackDraft = ""
-                    open(Page.MAIN)
+                    open(up)
                 }
                 if (feedbackDraft.isNotBlank()) confirm("Discard feedback?", "Your message won't be sent.", "Discard", "Keep editing", leave)
                 else leave()
@@ -326,7 +394,7 @@ class SettingsActivity : Activity() {
                 open(Page.HOME)
             }
             Page.WORDS -> open(Page.KEYBOARD)
-            else -> open(Page.MAIN)
+            else -> open(up)
         }
     }
 
@@ -352,6 +420,7 @@ class SettingsActivity : Activity() {
 
     /** The main page: one row per area, each showing what it's set to, opening its own page. */
     private fun main(p: Palette) {
+        content.addView(SettingsSearch(this).bar(p))
         // Only being the home screen is offered here; everything else is asked for on the page
         // of the feature that needs it, when it's turned on.
         if (!Setup.isHome(this)) {
@@ -363,17 +432,17 @@ class SettingsActivity : Activity() {
         val keyCount = KeyShortcuts.get(this).list.size
         content.addView(spacer())
         content.addView(Components.group(this, p, listOf(
-            pageRow(p, R.drawable.ic_palette, Page.APPEARANCE,
+            pageRow(p, Page.APPEARANCE,
                 "${prefs.themeMode.label} · ${if (prefs.accentColor == 0) "Match wallpaper" else accentName()}"),
             // A page of its own, next to Appearance, as on Pixel, Samsung and iPhone.
-            Components.row(this, p, R.drawable.ic_wallpaper, "Wallpaper", subtitle = CurrentWallpaper.name(this),
+            Components.row(this, p, SettingsIndex.iconOf(null), "Wallpaper", subtitle = CurrentWallpaper.name(this),
                 chevron = true, inset = Ui.SPACE_L) {
                 startActivity(Intent(this, WallpaperActivity::class.java))
             },
-            pageRow(p, R.drawable.ic_home, Page.HOME, prefs.homeSize.label + if (prefs.showDock) "" else " · Dock off"),
-            pageRow(p, R.drawable.ic_app_list, Page.APP_LIST,
+            pageRow(p, Page.HOME, prefs.homeSize.label + if (prefs.showDock) "" else " · Dock off"),
+            pageRow(p, Page.APP_LIST,
                 "${if (prefs.drawerCategories) "Categories" else "All apps"} · ${if (prefs.drawerGrid) "Grid" else "List"}"),
-            pageRow(p, R.drawable.ic_calendar, Page.CALENDAR, listOfNotNull(
+            pageRow(p, Page.CALENDAR, listOfNotNull(
                 prefs.chosenPlace?.name ?: "Current location",
                 prefs.secondCalendar.takeIf { it != SecondCalendar.NONE }?.let { "${it.label} date" },
                 if (prefs.dailyZmanim) "Zmanim" else "Sunrise and sunset",
@@ -381,23 +450,23 @@ class SettingsActivity : Activity() {
         )))
         content.addView(spacer())
         content.addView(Components.group(this, p, listOf(
-            pageRow(p, R.drawable.ic_keyboard, Page.KEYS,
+            pageRow(p, Page.KEYS,
                 "Swipe down for ${if (prefs.swipeDownSearch) "Smart Search" else "notifications"}" +
                     when (keyCount) { 0 -> ""; 1 -> " · 1 shortcut"; else -> " · $keyCount shortcuts" }),
-            pageRow(p, R.drawable.ic_text_fields, Page.KEYBOARD, when {
+            pageRow(p, Page.KEYBOARD, when {
                 !app.featherlauncher.keyboard.KeyboardSettings.isEnabled(this) -> "Off"
                 !app.featherlauncher.keyboard.KeyboardSettings.isSelected(this) -> "Not in use"
                 else -> app.featherlauncher.keyboard.KeyboardSettings(this).languages.joinToString(", ") { it.englishName }
             }),
-            pageRow(p, R.drawable.ic_search, Page.SEARCH, SearchSection.entries.filter { prefs.searchShows(it) }.let { on ->
+            pageRow(p, Page.SEARCH, SearchSection.entries.filter { prefs.searchShows(it) }.let { on ->
                 when (on.size) { SearchSection.entries.size -> "All results"; 0 -> "Off"; else -> on.joinToString(", ") { it.title } }
             }),
-            pageRow(p, R.drawable.ic_hourglass, Page.LIMITS,
+            pageRow(p, Page.LIMITS,
                 if (limitsOn.isEmpty()) "Off" else limitsOn.joinToString(", ") { it.name }),
-            pageRow(p, R.drawable.ic_notification, Page.NOTIFICATIONS, NotificationFilters.get(this).filters.count { it.enabled }.let {
+            pageRow(p, Page.NOTIFICATIONS, NotificationFilters.get(this).filters.count { it.enabled }.let {
                 if (it == 0) "No filters" else if (it == 1) "1 filter" else "$it filters"
             }),
-            pageRow(p, R.drawable.ic_visibility_off, Page.HIDDEN,
+            pageRow(p, Page.HIDDEN,
                 (if (hiddenCount == 0) "None" else "$hiddenCount apps") + if (prefs.hiddenPin != null) " · PIN on" else ""),
         )))
         system(p)
@@ -412,14 +481,15 @@ class SettingsActivity : Activity() {
         })
     }
 
-    private fun pageRow(p: Palette, icon: Int, page: Page, summary: String) =
-        Components.row(this, p, icon, page.title, subtitle = summary, chevron = true, inset = Ui.SPACE_L) {
+    private fun pageRow(p: Palette, page: Page, summary: String) =
+        Components.row(this, p, SettingsIndex.iconOf(page), page.title, subtitle = summary, chevron = true, inset = Ui.SPACE_L) {
             if (page == Page.HIDDEN && prefs.hiddenPin != null) PinPad.ask(this, palette, overlays, prefs.hiddenPin!!, "To change hidden apps") { open(page) }
             else open(page)
         }
 
     internal fun heading(p: Palette, text: String) = TextView(this).apply {
         this.text = text
+        tag = HEADING
         style(TextStyle.Title, p.text)
         setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 17f)
         setPadding(dp(Ui.SPACE_XL), dp(Ui.SPACE_XL), dp(Ui.SPACE_XL), 0)
@@ -704,20 +774,20 @@ class SettingsActivity : Activity() {
             Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), PackageManager.MATCH_DEFAULT_ONLY,
         )?.activityInfo?.packageName == packageName
         content.addView(Components.group(this, p, listOf(
-            Components.row(this, p, R.drawable.ic_home, "Default home app",
+            Components.row(this, p, SettingsIndex.iconOf(Page.MAIN, "default_home"), "Default home app",
                 if (isDefault) getString(R.string.app_name) else "Another app", chevron = true, inset = Ui.SPACE_L) {
                 startSafely(Intent(Settings.ACTION_HOME_SETTINGS))
             },
-            Components.row(this, p, R.drawable.ic_history, "Backup and restore", chevron = true, inset = Ui.SPACE_L) { backupSheet() },
+            Components.row(this, p, SettingsIndex.iconOf(Page.MAIN, "backup"), "Backup and restore", chevron = true, inset = Ui.SPACE_L) { backupSheet() },
             Updates.get(this).available.let { release ->
-                Components.row(this, p, R.drawable.ic_arrow_downward, "Updates",
+                Components.row(this, p, SettingsIndex.iconOf(Page.MAIN, "updates"), "Updates",
                     if (release != null) "${release.version} available" else "Version ${Updates.get(this).currentVersion}",
                     chevron = true, inset = Ui.SPACE_L) { updatesSheet() }
             },
-            Components.row(this, p, R.drawable.ic_settings, "Phone settings", chevron = true, inset = Ui.SPACE_L) {
+            Components.row(this, p, SettingsIndex.iconOf(Page.MAIN, "phone_settings"), "Phone settings", chevron = true, inset = Ui.SPACE_L) {
                 startSafely(Intent(Settings.ACTION_SETTINGS))
             },
-            Components.row(this, p, R.drawable.ic_message, "Send feedback", chevron = true, inset = Ui.SPACE_L) {
+            Components.row(this, p, SettingsIndex.iconOf(Page.FEEDBACK), "Send feedback", chevron = true, inset = Ui.SPACE_L) {
                 feedbackFocus = true
                 open(Page.FEEDBACK)
             },
@@ -961,6 +1031,26 @@ class SettingsActivity : Activity() {
                 return true
             }
         }
+        if (!overlays.isShowing && (current == Page.MAIN || current == Page.FIND && findFromKeypad)) {
+            val k = event.keyCode
+            // Numbers (T9 on a keypad) and letters on a phone with a keyboard.
+            val typed = when {
+                k in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9 -> ('0' + (k - KeyEvent.KEYCODE_0)).toString()
+                event.unicodeChar.toChar().isLetter() -> event.unicodeChar.toChar().toString()
+                else -> null
+            }
+            val delete = k == KeyEvent.KEYCODE_DEL
+            if (typed != null || delete) {
+                if (event.action == KeyEvent.ACTION_DOWN) {
+                    if (current == Page.MAIN) {
+                        if (typed != null) {
+                            openFind(typed, fromKeypad = true)
+                            return true
+                        }
+                    } else if (SettingsSearch(this).type(typed, delete)) return true
+                } else if (current == Page.FIND) return true
+            }
+        }
         if (event.keyCode == KeyEvent.KEYCODE_BACK) {
             if (event.action == KeyEvent.ACTION_UP) onBack()
             return true
@@ -993,6 +1083,10 @@ class SettingsActivity : Activity() {
         private const val REQUEST_BACKUP = 32
         private const val REQUEST_RESTORE = 33
         const val EXTRA_PAGE = "page"
+        /** A setting's id in [SettingsIndex]: opened straight to it, from Smart Search. */
+        const val EXTRA_SETTING = "setting"
+        /** Marks a page's headings, so Search settings can find the rows under them. */
+        const val HEADING = "heading"
         /** A key code: opened straight to a new shortcut for holding that key. */
         const val EXTRA_HOLD_KEY = "hold_key"
         /** Opened from the update notification: shows the update. */
