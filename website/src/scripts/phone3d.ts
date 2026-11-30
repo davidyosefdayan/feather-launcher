@@ -171,7 +171,7 @@ export async function createPhone(canvas: HTMLCanvasElement, screens: string[]) 
   const keyPlastic = new THREE.MeshPhysicalMaterial({ color: 0x101113, roughness: 0.68, metalness: 0.05, clearcoat: 0.15, clearcoatRoughness: 0.7 });
   const keys = new Map<string, Key>();
   const inkOff = new THREE.Color(0xdfe4e6), inkOn = new THREE.Color(0x5cc3e4);
-  const faceOff = keyPlastic.color.clone(), faceOn = new THREE.Color(0x050506);
+  const faceOff = keyPlastic.color.clone(), faceOn = new THREE.Color(0x050506), glow = new THREE.Color(0x5cc3e4);
 
   const colX = (c: number) => (c - 1) * COL;
   const rowY = (r: number) => PAD_TOP - ROW * (r + 0.5);
@@ -305,17 +305,22 @@ export async function createPhone(canvas: HTMLCanvasElement, screens: string[]) 
   function draw(down: string[], dt: number, now: number) {
     keys.forEach((k, id) => {
       k.at += ((down.includes(id) ? 1 : 0) - k.at) * Math.min(1, dt * 22);
-      const rest = id === "ok" ? KEY_UP + 0.22 : KEY_UP;
-      k.part.position.z = FRONT + rest - TRAVEL * k.at;
+      // OK goes in less: any further and it would sink under the tile it sits on.
+      const rest = id === "ok" ? KEY_UP + 0.22 : KEY_UP, travel = id === "ok" ? 0.17 : TRAVEL;
+      k.part.position.z = FRONT + rest - travel * k.at;
       k.ink?.color.copy(inkOff).lerp(inkOn, k.at);
       k.face?.color.copy(faceOff).lerp(faceOn, k.at * 0.6);
+      // A pressed key lights up, so a press can be seen from across the page.
+      k.face?.emissive.copy(glow).multiplyScalar(0.3 * k.at);
     });
     // An arrow press rocks the ring toward that arrow.
-    const tx = (down.includes("down") ? 1 : down.includes("up") ? -1 : 0) * 0.075;
-    const ty = (down.includes("right") ? 1 : down.includes("left") ? -1 : 0) * 0.075;
+    const tx = (down.includes("down") ? 1 : down.includes("up") ? -1 : 0) * 0.12;
+    const ty = (down.includes("right") ? 1 : down.includes("left") ? -1 : 0) * 0.12;
     lean.x += (tx - lean.x) * Math.min(1, dt * 22);
     lean.y += (ty - lean.y) * Math.min(1, dt * 22);
     ring.rotation.set(lean.x, lean.y, 0);
+    const arrow = Math.min(1, (Math.abs(lean.x) + Math.abs(lean.y)) / 0.12);
+    ringMat.emissive.copy(glow).multiplyScalar(0.45 * arrow);
 
     const t = idle ? now / 1000 : 0;
     phone.rotation.set(pose.rx + Math.sin(t * 0.7) * 0.012, pose.ry + Math.sin(t * 0.5) * 0.03, pose.rz);
