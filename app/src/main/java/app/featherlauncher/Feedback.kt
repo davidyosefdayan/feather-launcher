@@ -74,7 +74,9 @@ class FeedbackSettings(private val s: SettingsActivity) {
                             Result.SENT -> {
                                 s.feedbackDraft = ""
                                 Toast.makeText(s, "Thanks for your feedback", Toast.LENGTH_SHORT).show()
-                                s.open(SettingsActivity.Page.MAIN)
+                                // Left for another page while it was sending: stays there.
+                                if (s.feedbackOpen) s.open(SettingsActivity.Page.MAIN)
+                                return@send
                             }
                             Result.TOO_MANY -> Toast.makeText(s, "Too many messages. Try again later.", Toast.LENGTH_LONG).show()
                             Result.FAILED -> Toast.makeText(s, "Couldn't send. Make sure you're online and try again.", Toast.LENGTH_LONG).show()
