@@ -256,10 +256,12 @@ class KeySettings(private val s: SettingsActivity) {
             KeyShortcuts.typesInTextBoxes(key) -> "A quick press of $name still types it in text boxes, but its other uses in apps won't work."
             else -> "In other apps, a quick press of $name will no longer perform its normal action. To preserve that action elsewhere, choose Home screen or One app."
         }
-        // The home screen has no text box.
+        // The home screen has no text box. Other keyboards need every number press; Feather
+        // Keyboard runs the shortcut itself.
         val typing = when {
             !number || draft.scope == Scope.HOME -> null
-            else -> "This shortcut doesn't run while you're typing in a text box."
+            app.featherlauncher.keyboard.KeyboardSettings.isSelected(s) -> "It also runs while you're typing. To type $name, switch to 123 with #."
+            else -> "This shortcut doesn't run while you're typing in a text box, unless you use Feather Keyboard."
         }
         return listOfNotNull(press, typing).joinToString(" ").ifEmpty { null }
     }
