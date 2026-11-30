@@ -1,0 +1,301 @@
+---
+import { Picture } from "astro:assets";
+import QRCode from "qrcode";
+import "../styles/global.css";
+import KeypadPhone from "../components/KeypadPhone.astro";
+import TouchPhone from "../components/TouchPhone.astro";
+import Quill from "../components/Quill.astro";
+import Icon from "../components/Icon.astro";
+import { keypad, touch, photos } from "../assets";
+import logo from "../assets/brand/logo.svg";
+import logoDark from "../assets/brand/logo-dark.svg";
+
+const repo = "https://github.com/davidyosefdayan/feather-launcher";
+const download = "/download";
+const qr = await QRCode.toString("https://featherlauncher.com/download", {
+  type: "svg", margin: 0, errorCorrectionLevel: "M", color: { dark: "#0b2530", light: "#ffffff" },
+});
+
+// A screenshot by name, or a stand-in while it's missing.
+const k = (name: string) => keypad[name] ?? keypad["home-light"];
+
+// The tour: each step shows a screen on the keypad phone and lights up the keys it uses.
+const steps = [
+  {
+    shot: "home-light", tint: "#7fc4e8", press: [],
+    title: "The time, the Hebrew date and the weather",
+    text: "The home screen shows the date, the Hebrew date and the parsha, the weather, and what's coming up next. Its colors come from your wallpaper.",
+    alt: "Feather's home screen on a keypad phone",
+  },
+  {
+    shot: "search-contacts", tint: "#5cc3e4", press: ["5", "3", "8", "4"],
+    title: "Find anyone with the number keys",
+    text: "Start typing a name on the keypad. Smart Search finds contacts, apps, settings and files with T9, so you press each key once.",
+    keys: ["5", "3", "8", "4"], keysNote: "finds Levi",
+    alt: "Smart Search finding contacts with T9",
+  },
+  {
+    shot: "dial", tint: "#6fe0a8", press: ["call"],
+    title: "Dial from the home screen",
+    text: "Type a phone number on the home screen and press Call.",
+    alt: "A phone number typed on the home screen with a Call button",
+  },
+  {
+    shot: "keyboard-t9", tint: "#9db4ff", press: ["#"],
+    title: "One keyboard for the keys and the screen",
+    text: "Feather Keyboard types with T9 on the number keys and has a touch keyboard on the screen, with the same suggestions. English, Hebrew and Yiddish, and it never suggests curse words.",
+    keys: ["#"], keysNote: "changes T9, abc and 123",
+    alt: "Feather Keyboard typing a message with T9",
+  },
+  {
+    shot: "zmanim", tint: "#f2b880", press: [],
+    title: "Zmanim for where you are",
+    text: "Alos, sunrise, the latest time for Shema, sunset and more, for your location. Feather also shows Yom Tov, fasts, Rosh Chodesh, the Omer and Daf Yomi.",
+    alt: "Zmanim for the day",
+  },
+  {
+    shot: "weather", tint: "#8fd0f5", press: [],
+    title: "Weather at a glance",
+    text: "Today's weather and the next few days, in a widget colored from your wallpaper.",
+    alt: "The weather widget",
+  },
+  {
+    shot: "shortcuts", tint: "#c3a6f2", press: ["2"],
+    title: "Shortcuts on any key",
+    text: "Hold a number to open its app. You can add your own shortcuts for a press, a hold, a double press or two keys together, to open an app, call someone or turn on the flashlight.",
+    keys: ["2"], keysNote: "hold to open Messages",
+    alt: "Key shortcuts in Settings",
+  },
+  {
+    shot: "highlight", tint: "#5cc3e4", press: ["ok", "down"],
+    title: "Arrows and OK on every screen",
+    text: "Every screen works with the D-pad, with a clear highlight on what's selected. Hold OK on anything for its menu, and move icons and widgets with the arrows.",
+    alt: "The highlight moving between apps with the arrow keys",
+  },
+].map((s) => ({ ...s, src: k(s.shot) }));
+
+const credits = [
+  ["Griffin Keller", "https://unsplash.com/photos/7oS_26cb1Wo"],
+  ["Luca Zanon", "https://unsplash.com/photos/X0OoHrPvgXE"],
+  ["Elliott Engelmann", "https://unsplash.com/photos/DjlKxYFJlTc"],
+  ["Stefanus Martanto Setyo Husodo", "https://unsplash.com/photos/74ytEYcOJDc"],
+  ["Julien Moreau", "https://unsplash.com/photos/688Fna1pwOQ"],
+];
+const description = "Feather is a fast, simple home screen for Android, made for phones with a keypad and a small touchscreen. It has Smart Search, a T9 and touch keyboard, zmanim and the Hebrew date. Free and open source.";
+---
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Feather Launcher: a home screen for keypad phones</title>
+  <meta name="description" content={description} />
+  <meta name="theme-color" content="#0b2530" />
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+  <link rel="preload" href="/fonts/poppins-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin />
+  <meta property="og:title" content="Feather Launcher" />
+  <meta property="og:description" content={description} />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://featherlauncher.com/" />
+  <script is:inline>document.documentElement.classList.add("js")</script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="top">
+    <div class="wrap">
+      <a class="logo" href="/" aria-label="Feather Launcher"><img src={logo.src} alt="Feather Launcher" width="200" height="43" /></a>
+      <nav aria-label="Sections">
+        <a href="#tour">Features</a>
+        <a href="#more">Customize</a>
+        <a href="#touch">Touch phones</a>
+      </nav>
+      <a class="btn btn-ink btn-small" href="#download"><Icon name="download" />Download</a>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero">
+      <div class="sea">
+        <Picture class="bg" src={photos.rock} alt="" formats={["avif", "webp"]} widths={[800, 1400, 2400]} sizes="100vw" loading="eager" fetchpriority="high" />
+        <div class="wrap">
+          <h1>A home screen made for keypad phones</h1>
+          <p class="lead">Feather is a fast, simple home screen for Android phones with a keypad and a small touchscreen, like the TIQ M5 and Qin F22. It works on any touch phone too.</p>
+          <div class="cta">
+            <a class="btn btn-ink" href={download}><Icon name="download" />Download for Android</a>
+            <a class="btn btn-glass" href={repo}><Icon name="github" />View on GitHub</a>
+          </div>
+          <p class="fine">Free and open source. Android 11 and newer.</p>
+        </div>
+        <div class="side" aria-hidden="true">
+          <TouchPhone class="l" src={touch["home-dark"]} alt="" sizes="250px" />
+          <TouchPhone class="r" src={touch["home-light"]} alt="" sizes="250px" />
+        </div>
+      </div>
+      <div class="stage">
+        <KeypadPhone shots={[{ src: k("home-light"), alt: "Feather's home screen on a keypad phone" }]} eager />
+      </div>
+    </section>
+
+    <section class="tour" id="tour">
+      <Quill viewBox="0 0 1200 120" d="M-10,78 C190,108 380,110 540,82 C620,68 680,30 722,36 C764,42 752,90 716,88 C682,86 690,48 742,46 C806,44 846,92 948,86 C1048,80 1124,56 1210,60" />
+      <div class="wrap">
+        <div class="head center">
+          <h2>Everything works with the keys</h2>
+          <p>Feather is built around the keypad, with the touchscreen there when you want it. Here's what you get.</p>
+        </div>
+        <div class="tour-grid">
+          <div class="steps">
+            {steps.map((s, i) => (
+              <article class="step" data-step={i} data-press={s.press.join(" ")} data-tint={s.tint}>
+                <h3>{s.title}</h3>
+                <p>{s.text}</p>
+                {s.keys && (
+                  <p class="keys">{s.keys.map((key) => <kbd>{key}</kbd>)}<span>{s.keysNote}</span></p>
+                )}
+                <div class="step-shot">
+                  <Picture src={s.src} alt={s.alt} formats={["avif", "webp"]} widths={[300, 600]} sizes="300px" />
+                </div>
+              </article>
+            ))}
+          </div>
+          <div class="stick" aria-hidden="true">
+            <div class="stick-inner">
+              <div class="tint"></div>
+              <KeypadPhone id="tour-phone" shots={steps.map((s) => ({ src: s.src, alt: "" }))} />
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="more" id="more">
+      <div class="wrap">
+        <div class="head center">
+          <h2>Make it yours</h2>
+          <p>Wallpapers, dark mode, categories, folders and limits. Change what you like in Settings.</p>
+        </div>
+        <div class="bento">
+          <div class="tile span-7 rows-2 midnight">
+            <Picture class="bg" src={photos.deep} alt="" formats={["avif", "webp"]} widths={[700, 1400]} sizes="(min-width: 900px) 690px, 100vw" />
+            <h3>Dark mode</h3>
+            <p>Dark icons and a dimmed wallpaper. It can switch by itself when the phone does.</p>
+            <div class="shot"><Picture src={k("home-dark")} alt="Feather in dark mode" formats={["avif", "webp"]} widths={[250, 500]} sizes="250px" /></div>
+          </div>
+          <div class="tile span-5 rows-2 dark-text">
+            <Picture class="bg" src={photos.tower} alt="" formats={["avif", "webp"]} widths={[500, 1000]} sizes="(min-width: 900px) 490px, 100vw" />
+            <h3>Wallpapers</h3>
+            <p>Your own photos, calm colors, and photos from Unsplash. Set a light and a dark one and Feather switches between them.</p>
+            <div class="shot"><Picture src={k("wallpaper")} alt="The wallpaper picker" formats={["avif", "webp"]} widths={[250, 500]} sizes="250px" /></div>
+          </div>
+          <div class="tile span-4 rows-2 half lagoon">
+            <h3>App list</h3>
+            <p>Sort apps into categories with tabs, or see them all at once.</p>
+            <div class="shot"><Picture src={k("apps")} alt="The app list with categories" formats={["avif", "webp"]} widths={[250, 500]} sizes="250px" /></div>
+          </div>
+          <div class="tile span-4 rows-2 half dusk">
+            <h3>App limits</h3>
+            <p>Block apps or make them wait before they open, all day or at the times you choose.</p>
+            <div class="shot"><Picture src={k("limits")} alt="App limits" formats={["avif", "webp"]} widths={[250, 500]} sizes="250px" /></div>
+          </div>
+          <div class="tile span-4 rows-2 skyb">
+            <h3>Folders</h3>
+            <p>Group apps on the home screen and open them with OK.</p>
+            <div class="shot"><Picture src={k("folder")} alt="An open folder" formats={["avif", "webp"]} widths={[250, 500]} sizes="250px" /></div>
+          </div>
+          <div class="tile span-6 wide meadow">
+            <h3>Notification filters</h3>
+            <p>Hide notifications by app or by the words in them, always or during an app limit.</p>
+            <div class="shot"><Picture src={k("filters")} alt="Notification filters" formats={["avif", "webp"]} widths={[230, 460]} sizes="230px" /></div>
+          </div>
+          <div class="tile span-6 wide sand dark-text">
+            <h3>Hidden apps</h3>
+            <p>Keep apps off the app list, on their own page behind a PIN.</p>
+            <div class="shot"><Picture src={k("settings")} alt="Settings" formats={["avif", "webp"]} widths={[230, 460]} sizes="230px" /></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="touch" id="touch">
+      <div class="wrap">
+        <div class="head">
+          <h2>On touch phones too</h2>
+          <p>Feather works on any phone with Android 11 or newer, with widgets, swipe typing and the same Smart Search.</p>
+        </div>
+        <div class="canvas">
+          <Picture class="bg" src={photos.ridges} alt="" formats={["avif", "webp"]} widths={[800, 1600, 2400]} sizes="(min-width: 1240px) 1180px, 100vw" />
+          <TouchPhone src={touch.search} alt="Smart Search on a touch phone" />
+          <TouchPhone src={touch["home-light"]} alt="Feather's home screen on a touch phone" />
+          <TouchPhone src={touch.keyboard} alt="Feather Keyboard on a touch phone" />
+        </div>
+      </div>
+    </section>
+
+    <section class="get" id="download">
+      <Picture class="bg" src={photos.horizon} alt="" formats={["avif", "webp"]} widths={[800, 1600, 2400]} sizes="100vw" />
+      <div class="wrap">
+        <div>
+          <h2>Download Feather</h2>
+          <ol>
+            <li>Download Feather on your phone.</li>
+            <li>Open the file. If your phone asks, allow your browser to install apps.</li>
+            <li>Press Home and choose Feather Launcher.</li>
+          </ol>
+          <div class="cta" style="justify-content:flex-start">
+            <a class="btn btn-white" href={download}><Icon name="download" />Download for Android</a>
+          </div>
+          <p class="fine">Android 11 and newer. Feather tells you when there's an update, and you install it from Settings.</p>
+        </div>
+        <div class="qr">
+          <Fragment set:html={qr} />
+          <p>Scan to download on your phone</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <div class="wrap">
+      <a href="/" aria-label="Feather Launcher"><img src={logoDark.src} alt="Feather Launcher" width="150" height="32" style="height:28px;width:auto" /></a>
+      <nav aria-label="Links">
+        <a href={repo}>GitHub</a>
+        <a href={`${repo}/releases`}>Releases</a>
+        <a href={`${repo}/blob/main/LICENSE`}>License</a>
+      </nav>
+      <p class="credits">
+        No cookies or tracking. Photos from Unsplash by {credits.map(([name, url], i) => (
+          <>{i > 0 && (i === credits.length - 1 ? " and " : ", ")}<a href={url}>{name}</a></>
+        ))}.
+      </p>
+    </div>
+  </footer>
+
+  <script>
+    // The tour: as each step reaches the middle of the screen, the keypad phone shows its screen
+    // and lights up its keys. Without JavaScript, each step shows its own screenshot instead.
+    const phone = document.getElementById("tour-phone");
+    const stick = document.querySelector<HTMLElement>(".stick");
+    const steps = [...document.querySelectorAll<HTMLElement>(".step")];
+    if (phone && stick && "IntersectionObserver" in window) {
+      const shots = [...phone.querySelectorAll<HTMLElement>(".kp-shot")];
+      const keys = [...phone.querySelectorAll<HTMLElement>("[data-key]")];
+      const show = (step: HTMLElement) => {
+        const i = Number(step.dataset.step);
+        steps.forEach((s) => s.classList.toggle("active", s === step));
+        shots.forEach((s, n) => s.classList.toggle("show", n === i));
+        const press = (step.dataset.press || "").split(" ");
+        keys.forEach((key) => key.classList.toggle("on", press.includes(key.dataset.key || "")));
+        stick.style.setProperty("--tint", step.dataset.tint || "");
+      };
+      const seen = new IntersectionObserver(
+        (entries) => entries.forEach((e) => e.isIntersecting && show(e.target as HTMLElement)),
+        { rootMargin: "-45% 0px -45% 0px" },
+      );
+      steps.forEach((s) => seen.observe(s));
+      show(steps[0]);
+    }
+  </script>
+</body>
+</html>

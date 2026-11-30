@@ -1,0 +1,9 @@
+---
+// The logo's handwritten line, drawn in as it scrolls into view (where the browser can),
+// and simply there otherwise.
+interface Props { d: string; viewBox: string; class?: string; width?: number }
+const { d, viewBox, class: cls } = Astro.props;
+---
+<svg class:list={["quill", cls]} viewBox={viewBox} aria-hidden="true" fill="none">
+  <path d={d} pathLength="1" />
+</svg>

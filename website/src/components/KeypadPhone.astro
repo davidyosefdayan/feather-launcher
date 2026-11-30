@@ -1,0 +1,60 @@
+---
+// A keypad phone with a small touchscreen on top (like the TIQ M5 or Qin F22), drawn in CSS.
+// Sizes are in em, so the font size of .kp scales the whole phone. `shots` are stacked on the
+// screen and the first shows; the page script switches them. `press` lights up keys.
+import { Picture } from "astro:assets";
+import type { ImageMetadata } from "astro";
+
+interface Props {
+  shots: { src: ImageMetadata; alt: string }[];
+  press?: string[];
+  class?: string;
+  id?: string;
+  eager?: boolean;
+}
+const { shots, press = [], class: cls, id, eager = false } = Astro.props;
+const keys = [
+  ["1", " "], ["2", "abc"], ["3", "def"],
+  ["4", "ghi"], ["5", "jkl"], ["6", "mno"],
+  ["7", "pqrs"], ["8", "tuv"], ["9", "wxyz"],
+  ["*", " "], ["0", "␣"], ["#", " "],
+];
+const on = (k: string) => (press.includes(k) ? "on" : undefined);
+const phone =
+  "M16.552 22.133c-1.44-.053-5.521-.617-9.795-4.89-4.273-4.274-4.836-8.354-4.89-9.795-.08-2.196 1.602-4.329 3.545-5.162a1.47 1.47 0 0 1 1.445.159c1.6 1.166 2.704 2.93 3.652 4.317a1.504 1.504 0 0 1-.256 1.986l-1.951 1.449a.48.48 0 0 0-.142.616c.442.803 1.228 1.999 2.128 2.899.901.9 2.153 1.738 3.012 2.23a.483.483 0 0 0 .644-.162l1.27-1.933a1.503 1.503 0 0 1 2.056-.332c1.407.974 3.049 2.059 4.251 3.598a1.47 1.47 0 0 1 .189 1.485c-.837 1.953-2.955 3.616-5.158 3.535";
+---
+<div class:list={["kp", cls]} id={id} data-kp>
+  <div class="kp-screen">
+    {shots.map((s, i) => (
+      <Picture
+        src={s.src}
+        alt={s.alt}
+        formats={["avif", "webp"]}
+        widths={[240, 480]}
+        sizes="(min-width: 900px) 360px, 70vw"
+        loading={eager && i === 0 ? "eager" : "lazy"}
+        fetchpriority={eager && i === 0 ? "high" : undefined}
+        class:list={["kp-shot", i === 0 && "show"]}
+        data-shot={i}
+      />
+    ))}
+  </div>
+  <div class="kp-nav" aria-hidden="true">
+    <span class:list={["k soft", on("softl")]} data-key="softl"><i></i></span>
+    <span class:list={["k soft", on("softr")]} data-key="softr"><i></i></span>
+    <span class:list={["k call", on("call")]} data-key="call"><svg viewBox="0 0 24 24"><path d={phone} /></svg></span>
+    <span class:list={["k end", on("end")]} data-key="end"><svg viewBox="0 0 24 24"><path d={phone} /></svg></span>
+    <span class="dpad">
+      <span class:list={["arrow up", on("up")]} data-key="up"></span>
+      <span class:list={["arrow right", on("right")]} data-key="right"></span>
+      <span class:list={["arrow down", on("down")]} data-key="down"></span>
+      <span class:list={["arrow left", on("left")]} data-key="left"></span>
+      <span class:list={["k ok", on("ok")]} data-key="ok">OK</span>
+    </span>
+  </div>
+  <div class="kp-keys" aria-hidden="true">
+    {keys.map(([n, l]) => (
+      <span class:list={["k num", on(n)]} data-key={n}><b>{n}</b><i>{l}</i></span>
+    ))}
+  </div>
+</div>
