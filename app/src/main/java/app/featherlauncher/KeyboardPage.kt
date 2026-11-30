@@ -19,11 +19,11 @@ class KeyboardPage(private val s: SettingsActivity) {
 
         content.addView(s.spacer())
         content.addView(Components.group(s, p, listOf(when {
-            !enabled -> Components.row(s, p, R.drawable.ic_keyboard, "Turn on Feather Keyboard", chevron = true, inset = Ui.SPACE_L) {
+            !enabled -> Components.row(s, p, 0, "Turn on Feather Keyboard", chevron = true, inset = Ui.SPACE_L) {
                 s.startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
-            !selected -> Components.row(s, p, R.drawable.ic_keyboard, "Use Feather Keyboard", chevron = true, inset = Ui.SPACE_L) { use() }
-            else -> Components.row(s, p, R.drawable.ic_keyboard, "Keyboard", "Feather Keyboard", chevron = true, inset = Ui.SPACE_L) {
+            !selected -> Components.row(s, p, 0, "Use Feather Keyboard", chevron = true, inset = Ui.SPACE_L) { use() }
+            else -> Components.row(s, p, 0, "Keyboard", "Feather Keyboard", chevron = true, inset = Ui.SPACE_L) {
                 s.getSystemService(InputMethodManager::class.java).showInputMethodPicker()
             }
         })))
@@ -37,7 +37,7 @@ class KeyboardPage(private val s: SettingsActivity) {
         content.addView(s.spacer())
         val on = settings.languages
         content.addView(Components.group(s, p, Language.ALL.map { language ->
-            Components.toggleRow(s, p, R.drawable.ic_set_language, language.englishName, language in on) { checked ->
+            Components.toggleRow(s, p, 0, language.englishName, language in on) { checked ->
                 val next = if (checked) Language.ALL.filter { it in settings.languages || it == language }
                 else settings.languages - language
                 // One language always stays on.
@@ -50,8 +50,8 @@ class KeyboardPage(private val s: SettingsActivity) {
         content.addView(s.heading(p, "Typing"))
         content.addView(s.spacer())
         content.addView(Components.group(s, p, listOf(
-            Components.toggleRow(s, p, R.drawable.ic_vibration, "Vibrate on key press", settings.vibrate) { settings.vibrate = it },
-            Components.toggleRow(s, p, R.drawable.ic_swipe, "Swipe to type", settings.swipe) { settings.swipe = it },
+            Components.toggleRow(s, p, 0, "Vibrate on key press", settings.vibrate) { settings.vibrate = it },
+            Components.toggleRow(s, p, 0, "Swipe to type", settings.swipe) { settings.swipe = it },
         )))
         content.addView(Components.footnote(s, p, "Slide your finger from letter to letter to type a word."))
 
@@ -59,17 +59,17 @@ class KeyboardPage(private val s: SettingsActivity) {
         content.addView(s.spacer())
         val added = Language.ALL.sumOf { TypingData.predictor(s, it).user.added().size }
         content.addView(Components.group(s, p, listOf(
-            Components.row(s, p, R.drawable.ic_text_fields, "Your words", if (added == 0) "None" else added.toString(), chevron = true, inset = Ui.SPACE_L) {
+            Components.row(s, p, 0, "Your words", if (added == 0) "None" else added.toString(), chevron = true, inset = Ui.SPACE_L) {
                 s.open(SettingsActivity.Page.WORDS)
             },
-            Components.row(s, p, R.drawable.ic_history, "Forget learned words", inset = Ui.SPACE_L) { forget() },
+            Components.row(s, p, 0, "Forget learned words", inset = Ui.SPACE_L) { forget() },
         )))
 
         content.addView(s.heading(p, "Number keys"))
         content.addView(s.spacer())
         val keypad = settings.keypadTyping
         content.addView(Components.group(s, p, listOf(
-            Components.toggleRow(s, p, R.drawable.ic_dialpad, "T9 keypad", keypad) {
+            Components.toggleRow(s, p, 0, "T9 keypad", keypad) {
                 settings.keypadTyping = it
                 s.build()
             },
@@ -119,7 +119,7 @@ class KeyboardPage(private val s: SettingsActivity) {
             content.addView(s.heading(p, language.englishName))
             content.addView(s.spacer())
             content.addView(Components.group(s, p, words.map { word ->
-                Components.row(s, p, R.drawable.ic_trash, word, inset = Ui.SPACE_L) {
+                Components.row(s, p, 0, word, inset = Ui.SPACE_L) {
                     predictor.user.remove(word)
                     predictor.ownWordsChanged()
                     TypingData.saveNow()
