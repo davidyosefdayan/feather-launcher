@@ -44,8 +44,12 @@ class LauncherService : AccessibilityService() {
         }
     }
 
+    /** Tells [LastInput] about every touch, so the home screen knows whether a key or a touch came last. */
+    private var touchWatcher: android.view.View? = null
+
     override fun onServiceConnected() {
         running = this
+        touchWatcher = LastInput.watch(this)
         registerReceiver(screenOn, IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_ON)
             addAction(Intent.ACTION_USER_PRESENT)
@@ -54,6 +58,8 @@ class LauncherService : AccessibilityService() {
 
     override fun onDestroy() {
         running = null
+        LastInput.stopWatching(this, touchWatcher)
+        touchWatcher = null
         runCatching { unregisterReceiver(screenOn) }
         main.removeCallbacks(recheck)
         super.onDestroy()
@@ -94,6 +100,7 @@ class LauncherService : AccessibilityService() {
         val down = event.action == KeyEvent.ACTION_DOWN
         val others = pressed - code
         if (down) pressed += code else pressed -= code
+        if (down && event.repeatCount == 0) LastInput.pressed()
         if (down && event.repeatCount == 0) owned -= code
         if (!down) watched.remove(code)?.let(main::removeCallbacks)
         // While settings waits for a key to be pressed, every key goes there untouched.
