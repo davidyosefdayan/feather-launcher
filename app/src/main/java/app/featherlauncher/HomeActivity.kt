@@ -600,7 +600,7 @@ class HomeActivity : Activity(), HomeScreen.Host {
             search.post { findViewById<View>(R.id.search_bar).requestFocusFromTouch() }
         } else {
             search.requestFocus()
-            search.post { getSystemService(InputMethodManager::class.java).showSoftInput(search, InputMethodManager.SHOW_IMPLICIT) }
+            search.post { Ui.showKeyboard(search) }
         }
     }
 

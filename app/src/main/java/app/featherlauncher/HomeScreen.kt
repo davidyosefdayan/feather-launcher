@@ -784,10 +784,7 @@ class HomeScreen(
         }
         overlays.showSheet("Rename", column)
         field.requestFocus()
-        field.post {
-            activity.getSystemService(android.view.inputmethod.InputMethodManager::class.java)
-                .showSoftInput(field, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
-        }
+        field.post { Ui.showKeyboard(field) }
     }
 
     // region Folders

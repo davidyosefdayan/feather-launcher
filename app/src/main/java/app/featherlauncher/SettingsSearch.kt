@@ -10,7 +10,6 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
 import android.view.inputmethod.EditorInfo
-import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -72,7 +71,7 @@ class SettingsSearch(private val s: SettingsActivity) {
                     s.findFromKeypad = false
                     v.isFocusableInTouchMode = true
                     v.requestFocus()
-                    showKeyboard(v)
+                    Ui.showKeyboard(v)
                 }
                 false
             }
@@ -130,7 +129,7 @@ class SettingsSearch(private val s: SettingsActivity) {
             s.root.post { (picked ?: s.root.findViewWithTag(BAR))?.requestFocus() }
         } else {
             field.requestFocus()
-            s.root.post { showKeyboard(field) }
+            s.root.post { Ui.showKeyboard(field) }
         }
     }
 
@@ -188,8 +187,6 @@ class SettingsSearch(private val s: SettingsActivity) {
         return true
     }
 
-    private fun showKeyboard(v: View) =
-        s.getSystemService(InputMethodManager::class.java).showSoftInput(v, InputMethodManager.SHOW_IMPLICIT)
 
     /**
      * Shows [entry] on the page just drawn: scrolls to its row, puts the keypad's highlight on
