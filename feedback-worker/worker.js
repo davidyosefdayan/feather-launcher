@@ -51,8 +51,10 @@ export default {
       return reply(400, "Not JSON.");
     }
     const text = (value, max) => (typeof value === "string" ? value.trim().slice(0, max) : "");
-    const message = text(body.message, MAX_MESSAGE);
+    // The app stops typing at this length; a longer one is turned away, never cut short.
+    const message = typeof body.message === "string" ? body.message.trim() : "";
     if (!message) return reply(400, "The message is empty.");
+    if (message.length > MAX_MESSAGE) return reply(400, "The message is too long.");
     const phone = text(body.phone, MAX_FIELD);
     const android = text(body.android, MAX_FIELD);
     const feather = text(body.feather, MAX_FIELD);

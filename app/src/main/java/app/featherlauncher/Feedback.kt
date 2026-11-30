@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.res.Configuration
 import android.os.Build
 import android.text.Editable
+import android.text.InputFilter
 import android.text.InputType
 import android.text.TextWatcher
 import android.view.Gravity
@@ -34,6 +35,10 @@ class FeedbackSettings(private val s: SettingsActivity) {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
             gravity = Gravity.TOP or Gravity.START
             minLines = 5
+            // The server takes up to this many characters and turns away a longer message.
+            filters = arrayOf(InputFilter.LengthFilter(MAX_LENGTH))
+            // Locked while sending, so nothing typed meanwhile is lost when the draft clears.
+            isEnabled = !sending
             style(TextStyle.Body, p.text)
             setHintTextColor(p.textTertiary)
             Ui.cursor(this, p.text)
@@ -66,23 +71,31 @@ class FeedbackSettings(private val s: SettingsActivity) {
                 else -> {
                     sending = true
                     send.text = "Sending…"
+                    field.isEnabled = false
                     s.getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(field.windowToken, 0)
                     send(s, message) { result ->
                         sending = false
                         if (s.isDestroyed) return@send
                         when (result) {
                             Result.SENT -> {
-                                s.feedbackDraft = ""
                                 Toast.makeText(s, "Thanks for your feedback", Toast.LENGTH_SHORT).show()
-                                // Left for another page while it was sending: stays there.
-                                if (s.feedbackOpen) s.open(SettingsActivity.Page.MAIN)
-                                return@send
+                                // A different draft (the sent one discarded and a new one started)
+                                // stays. Left for another page while it was sending: stays there.
+                                if (s.feedbackDraft.trim() == message) {
+                                    s.feedbackDraft = ""
+                                    if (s.feedbackOpen) s.open(SettingsActivity.Page.MAIN)
+                                    return@send
+                                }
                             }
                             Result.TOO_MANY -> Toast.makeText(s, "Too many messages. Try again later.", Toast.LENGTH_LONG).show()
                             Result.FAILED -> Toast.makeText(s, "Couldn't send. Make sure you're online and try again.", Toast.LENGTH_LONG).show()
                         }
-                        // The page may have been drawn again while it was sending; this updates the one showing.
-                        if (s.feedbackOpen) s.build()
+                        // The page may have been drawn again while it was sending; this updates the one
+                        // showing, back in the box to edit or send again.
+                        if (s.feedbackOpen) {
+                            s.feedbackFocus = true
+                            s.build()
+                        }
                     }
                 }
             }
@@ -124,6 +137,8 @@ class FeedbackSettings(private val s: SettingsActivity) {
 
     companion object {
         private const val ENDPOINT = "https://feather-feedback.david-yosef-dayan.workers.dev"
+        /** Same as MAX_MESSAGE in feedback-worker. */
+        private const val MAX_LENGTH = 5000
 
         /** Whether a message is on its way; Send does nothing until it's done. */
         private var sending = false
