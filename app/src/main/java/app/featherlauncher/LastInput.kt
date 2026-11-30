@@ -58,6 +58,16 @@ object LastInput {
         return watching || now - touchAt < RECENT_MS
     }
 
+    /**
+     * For the keyboard: true after a touch, false after a key press, null when it can't be told.
+     * Only with the watcher, which sees both everywhere; without it, keys pressed in other apps
+     * are missed.
+     */
+    fun lastWasTouch(): Boolean? {
+        if (!watching || touchAt == NEVER && keyAt == NEVER) return null
+        return touchAt > keyAt
+    }
+
     /** Forgets everything (the tests start each one fresh). */
     internal fun reset() {
         touchAt = NEVER
