@@ -61,8 +61,9 @@ export const steps: Step[] = [
   },
   {
     // From the side, where a held key can be seen going in.
-    id: "shortcuts", frames: ["home-light", "sc-call"], pose: { rx: -0.2, ry: -0.58, rz: 0.05 }, view: { zoom: 1.5, cx: 0.7, cy: 0.64 }, tint: "#c9b1f5",
-    beats: [rest(1.4, 0), ...hold("3", 1, 3), rest(0.6, 0)],
+    // Hold 4 opens KolVids Music, hold 3 calls a contact.
+    id: "shortcuts", frames: ["home-light", "sc-app", "sc-call"], pose: { rx: -0.2, ry: -0.58, rz: 0.05 }, view: { zoom: 1.5, cx: 0.7, cy: 0.64 }, tint: "#c9b1f5",
+    beats: [rest(1.4, 0), ...hold("4", 1, 2.6), rest(0.8, 0), ...hold("3", 2, 2.6), rest(0.6, 0)],
     still: { shot: "shortcuts", held: [] },
     name: "Key shortcuts", title: "Open apps with the number keys",
     text: "Hold a number key to open an app or call a contact. You can add a shortcut to any key, for a press, a hold, a double press or two keys together.",
