@@ -37,7 +37,7 @@ class SettingsActivity : Activity() {
     enum class Page(val title: String) {
         MAIN("Settings"), APPEARANCE("Appearance"), HOME("Home screen"), GRID("App grid"), APP_LIST("App list"), CALENDAR("Calendar and times"), KEYS("Gestures and keys"), SEARCH("Search"),
         LIMITS("App limits"), LIMIT("App limit"), NOTIFICATIONS("Notifications"), HIDDEN("Hidden apps"), SHORTCUT("Shortcut"),
-        FILTER("Filter"), NOTIFICATION_HISTORY("Hidden notifications"),
+        FILTER("Filter"), NOTIFICATION_HISTORY("Hidden notifications"), KEYBOARD("Keyboard"), WORDS("Your words"),
     }
 
     /** The notification filter open in its editor, and whether it's a new one. */
@@ -215,6 +215,8 @@ class SettingsActivity : Activity() {
             Page.CALENDAR -> CalendarSettings(this).build(p)
             Page.LIMITS -> LimitSettings(this).build(p)
             Page.LIMIT -> LimitSettings(this).buildLimit(p)
+            Page.KEYBOARD -> KeyboardPage(this).build(p)
+            Page.WORDS -> KeyboardPage(this).buildWords(p)
         }
         // Back where it was before the first frame shows, so the rebuilt page doesn't flash at the top.
         scroll.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
@@ -297,12 +299,13 @@ class SettingsActivity : Activity() {
                 gridPick = null
                 open(Page.HOME)
             }
+            Page.WORDS -> open(Page.KEYBOARD)
             else -> open(Page.MAIN)
         }
     }
 
     /** Asks before something that can't be undone, like leaving an editor with changes in it. */
-    private fun confirm(title: String, message: String, action: String, keep: String, onConfirm: () -> Unit) {
+    internal fun confirm(title: String, message: String, action: String, keep: String, onConfirm: () -> Unit) {
         val p = palette
         val column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -355,6 +358,11 @@ class SettingsActivity : Activity() {
             pageRow(p, R.drawable.ic_keyboard, Page.KEYS,
                 "Swipe down for ${if (prefs.swipeDownSearch) "Smart Search" else "notifications"}" +
                     when (keyCount) { 0 -> ""; 1 -> " · 1 shortcut"; else -> " · $keyCount shortcuts" }),
+            pageRow(p, R.drawable.ic_text_fields, Page.KEYBOARD, when {
+                !app.featherlauncher.keyboard.KeyboardSettings.isEnabled(this) -> "Off"
+                !app.featherlauncher.keyboard.KeyboardSettings.isSelected(this) -> "Not in use"
+                else -> app.featherlauncher.keyboard.KeyboardSettings(this).languages.joinToString(", ") { it.englishName }
+            }),
             pageRow(p, R.drawable.ic_search, Page.SEARCH, SearchSection.entries.filter { prefs.searchShows(it) }.let { on ->
                 when (on.size) { SearchSection.entries.size -> "All results"; 0 -> "Off"; else -> on.joinToString(", ") { it.title } }
             }),

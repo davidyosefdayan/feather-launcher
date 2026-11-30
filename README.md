@@ -34,6 +34,12 @@ Plain Kotlin and platform Views, no AndroidX and no third-party libraries, so it
 - Hold a number to open its app. Hold Up for search, Down for the app list, Left and Right for pages and categories.
 - Key shortcuts: press, hold, double press or two keys together, in all apps, the home screen or one app. Open apps, call people, toggle the flashlight, switch keyboards and more.
 
+**Feather Keyboard**
+- One keyboard for the keypad and the screen: T9 on the number keys, and a touch keyboard with swipe typing, both with the same suggestion bar.
+- English, Hebrew and Yiddish, with Hebrew final letters put in for you. It learns your words and suggests your contacts' names, and never suggests curses.
+- On the keypad: # changes the mode (T9, abc, 123), * changes the letters (each language, and capitals), 1 types symbols and emoji.
+- Emoji with search, emoji suggested beside words, voice typing, and what you just copied, ready to paste.
+
 **Calmer phone**
 - **App limits:** block chosen apps or make them wait before opening, all day or between two times on the days you pick, however they're opened. Changing limits can need a wait, a PIN or a restart.
 - **Notification filters:** hide notifications by app and by words or patterns, always or during an app limit, with a history of what was hidden.
@@ -136,6 +142,8 @@ Only adb can send it. Every part is optional: `categories` and `hidden` replace 
 | `Widgets`, `WidgetView`, `FeatherWidgets`, `NotificationsWidget`, `WidgetStyle`, `Weather` | Other apps' widgets, the widget list, and Feather's own widgets |
 | `WallpaperActivity`, `DarkMode` | Wallpapers and dark mode |
 | `Setup`, `SetupImport` | First-run checklist, and loading a setup over adb |
+| `keyboard` module, `KeyboardPage` | Feather Keyboard (the input method, its views and data) and its settings |
+| `typing` module | The keyboard's engine in plain Kotlin: word lists, T9, suggestions and swipe typing, with tests |
 
 ## License
 
@@ -144,3 +152,11 @@ GNU General Public License v3.0; see [LICENSE](LICENSE). You're free to use, cha
 Contributors sign a [Contributor License Agreement](CLA.md) once, on their first pull request: they keep the copyright to their work and let the maintainer use it under any license. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 The [MingCute](https://github.com/Richard9394/MingCute) icons are under the Apache License 2.0 ([docs/MINGCUTE_LICENSE](docs/MINGCUTE_LICENSE)).
+
+Feather Keyboard's word lists and emoji names come from:
+- English: [Traditional T9](https://github.com/sspanak/tt9)'s list (Apache License 2.0), built from [SCOWL](http://wordlist.aspell.net).
+- Hebrew: Traditional T9's list, from [eyaler/hebrew_wordlists](https://github.com/eyaler/hebrew_wordlists) and Hspell (AGPL-3.0).
+- Yiddish: word counts from the [Leipzig Corpora Collection](https://wortschatz.uni-leipzig.de) (CC BY 4.0).
+- Emoji names: the [Unicode CLDR](https://cldr.unicode.org) annotations (Unicode License v3, in `keyboard/src/main/assets/emoji/LICENSE-unicode.txt`).
+
+Details are in [keyboard/dictionaries/README.md](keyboard/dictionaries/README.md).

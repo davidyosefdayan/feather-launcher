@@ -1,14 +1,15 @@
 package app.featherlauncher
 
+import app.featherlauncher.typing.Keypad
 import java.text.Normalizer
 
 /**
- * App search. A query of only digits is read as T9 (2 = abc, 3 = def, ...);
+ * App search. A query of only digits is read as T9 (2 = abc, 3 = def, ..., in every language
+ * the keyboard has: 2 is also דהו);
  * anything else is matched as plain text. Both match against the start of the
  * label, the start of any word, word initials, and finally anywhere.
  */
 object Search {
-    private const val LETTER_DIGITS = "22233344455566677778889999"
     private val MARKS = Regex("\\p{Mn}+")
 
     /** Lowercase words of a label, also splitting camel case ("WhatsApp" → whats, app). */
@@ -32,16 +33,9 @@ object Search {
         return words
     }
 
+    /** [word] as the number keys that type it; a letter on no key is '_', which never matches. */
     fun toDigits(word: String): String = buildString(word.length) {
-        for (c in word) {
-            append(
-                when (c) {
-                    in 'a'..'z' -> LETTER_DIGITS[c - 'a']
-                    in '0'..'9' -> c
-                    else -> '_' // Non-Latin letters have no keypad digit, so they never match T9.
-                }
-            )
-        }
+        for (c in word) append(Keypad.digit(c) ?: '_')
     }
 
     fun isT9(query: String) = query.isNotEmpty() && query.all { it in '0'..'9' }
