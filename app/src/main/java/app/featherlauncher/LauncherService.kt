@@ -113,8 +113,21 @@ class LauncherService : AccessibilityService() {
             if (code !in owned) return false
             if (!down) {
                 owned -= code
+                if (code == KeyEvent.KEYCODE_BACK) main.removeCallbacks(backRepeat)
                 release(code)
             }
+            return true
+        }
+
+        // Back while Feather's keyboard has something to delete: it deletes, and held it keeps
+        // deleting. Taken here: some phones (the M5) pass Back on only once it's let go, so the
+        // keyboard never sees it held. (The M5 still opens Recent apps when Back is held half a
+        // second; that's decided before any app sees the key, so nothing here can stop it.)
+        if (code == KeyEvent.KEYCODE_BACK && FeatherKeyboard.deletesOnBack && isTyping()) {
+            if (FeatherKeyboard.running?.deleteForBack() != true) return false
+            owned += code
+            held += code
+            main.postDelayed(backRepeat, android.view.ViewConfiguration.getLongPressTimeout().toLong())
             return true
         }
 
@@ -126,11 +139,9 @@ class LauncherService : AccessibilityService() {
         val home = HomeActivity.running?.takeIf { (current == packageName || current == null) && it.atHome() && !locked }
         // While a text box is being typed in, numbers are the keyboard's, held or not: a T9 keyboard
         // turns presses of a number into its letters, so it needs every one. Feather's own keyboard
-        // gets * and # too, and does the shortcut itself when one is held, and Back while there's
-        // something for it to delete (held, it keeps deleting).
+        // gets * and # too, and does the shortcut itself when one is held.
         val typing by lazy(LazyThreadSafetyMode.NONE) {
-            (KeyShortcuts.isNumber(code) || FeatherKeyboard.typing && KeyShortcuts.typesInTextBoxes(code) ||
-                code == KeyEvent.KEYCODE_BACK && FeatherKeyboard.deletesOnBack) && isTyping()
+            (KeyShortcuts.isNumber(code) || FeatherKeyboard.typing && KeyShortcuts.typesInTextBoxes(code)) && isTyping()
         }
 
         // Two keys together. The first one has already done its usual thing; the second sets off the shortcut.
@@ -216,6 +227,13 @@ class LauncherService : AccessibilityService() {
     }
 
     private val pressActions = HashMap<Int, () -> Unit>()
+
+    /** Back held while the keyboard deletes: another letter every [BACK_REPEAT_MS] until it's let go or nothing's left. */
+    private val backRepeat: Runnable = object : Runnable {
+        override fun run() {
+            if (FeatherKeyboard.running?.deleteForBack() == true) main.postDelayed(this, BACK_REPEAT_MS)
+        }
+    }
 
     /**
      * Does [action] if [code], a number left to the lock screen, is still down when the long press
@@ -345,6 +363,8 @@ class LauncherService : AccessibilityService() {
 
     companion object {
         private const val DOUBLE_PRESS_MS = 300L
+        /** Back held while deleting: a letter this often, as holding Delete does on other keyboards. */
+        private const val BACK_REPEAT_MS = 50L
 
         /** Set by settings while it waits for the user to press the key for a shortcut. */
         @Volatile var capturing = false

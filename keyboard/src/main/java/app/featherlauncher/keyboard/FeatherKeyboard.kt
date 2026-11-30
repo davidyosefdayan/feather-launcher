@@ -104,6 +104,7 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
 
     override fun onCreate() {
         super.onCreate()
+        running = this
         settings = KeyboardSettings(this)
         language = settings.language
         composer = Composer(TypingData.predictor(this, language))
@@ -117,6 +118,7 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
         voice.stop()
         clipboard.close()
         backKey.unregister()
+        if (running === this) running = null
         main.removeCallbacksAndMessages(null)
         super.onDestroy()
     }
@@ -342,6 +344,7 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
+        main.removeCallbacks(backRepeat)
         endVoice()
         finishTap()
         finishWord()
@@ -594,14 +597,19 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
         when (keyCode) {
             // On a phone with number keys, the Back key deletes while there's something to delete,
             // as on keypad phones, with the keys on the screen too. Held, it keeps deleting; it
-            // stops when there's nothing left, and the next press goes back. Not Back on the
-            // screen (the navigation bar), which closes the keyboard as on any phone.
+            // stops when there's nothing left, and the next press goes back. Only on phones with
+            // number keys (see backDeletes): touch phones keep Back closing the keyboard. A keypad
+            // phone's Back key can't be told from Back on the screen: the M5's comes with no
+            // device and FLAG_VIRTUAL_HARD_KEY, as the navigation bar's does.
             KeyEvent.KEYCODE_BACK -> {
                 if (event.repeatCount == 0) {
-                    if (event.flags and KeyEvent.FLAG_VIRTUAL_HARD_KEY != 0 || !backDeletes()) return super.onKeyDown(keyCode, event)
+                    if (!backDeletes()) return super.onKeyDown(keyCode, event)
                     used += keyCode
                     delete()
-                } else if (keyCode in used && backDeletes()) delete()
+                    // Timed here: the M5's Back doesn't repeat while it's held.
+                    main.removeCallbacks(backRepeat)
+                    main.postDelayed(backRepeat, BackKey.HOLD_MS)
+                }
                 if (keyCode in used) return true
             }
             KeyEvent.KEYCODE_DEL -> {
@@ -664,12 +672,34 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
         return true
     }
 
+    /** Back held while it deletes: another letter every [BackKey.REPEAT_MS] until it's let go. */
+    private val backRepeat: Runnable = object : Runnable {
+        override fun run() {
+            if (KeyEvent.KEYCODE_BACK !in used || !backDeletes()) return
+            delete()
+            main.postDelayed(this, BackKey.REPEAT_MS)
+        }
+    }
+
     override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_BACK) main.removeCallbacks(backRepeat)
         if (used.remove(keyCode)) return true
         if (!tracked.remove(keyCode)) return super.onKeyUp(keyCode, event)
         if (held.remove(keyCode)) return true
         if (event.isCanceled) return true
         press(keyCode)
+        return true
+    }
+
+    /**
+     * Back pressed, as Feather's key service saw it: deletes if there's something to delete.
+     * Phones like the M5 keep Back themselves and only pass it on once it's let go (held, it opens
+     * Recent apps), so the service takes it first and times the hold.
+     */
+    fun deleteForBack(): Boolean {
+        if (!backDeletes()) return false
+        endVoice()
+        delete()
         return true
     }
 
@@ -1121,6 +1151,10 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
 
         /** Whether Feather's keyboard is typing in a text box right now. */
         @Volatile var typing = false
+            private set
+
+        /** The keyboard while it's running, for Feather's key service. */
+        @Volatile var running: FeatherKeyboard? = null
             private set
 
         /** Whether the Back key deletes right now: there's something to delete (see [backDeletes]). */
