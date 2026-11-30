@@ -13,9 +13,6 @@ interface KeyboardHost {
      */
     fun onKeyHeld(context: Context, keyCode: Int, app: String?): Boolean = false
 
-    /** Goes back, as the Back key does, for holding Back while typing. Returns false if it can't. */
-    fun goBack(context: Context): Boolean = false
-
     /** Opens the keyboard's settings. */
     fun openSettings(context: Context) {}
 
