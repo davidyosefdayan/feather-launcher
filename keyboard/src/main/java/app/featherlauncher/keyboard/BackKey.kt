@@ -24,6 +24,8 @@ class BackKey(private val onDelete: () -> Unit) {
     private val handler = Handler(Looper.getMainLooper())
     /** Back is down: the callback stays until it's let go, or letting go would go back. */
     private var down = false
+    /** Whether Back should be taken, as last asked: let go of, the callback goes if it shouldn't. */
+    private var wanted = false
     private var held = false
     private val repeat: Runnable = object : Runnable {
         override fun run() {
@@ -36,7 +38,8 @@ class BackKey(private val onDelete: () -> Unit) {
     /** Takes Back in [window] while [take] is true. */
     fun update(window: Dialog?, take: Boolean) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
-        if (take && window != null) register(window) else if (!down) unregister()
+        wanted = take && window != null
+        if (wanted) register(window!!) else if (!down) unregister()
     }
 
     @TargetApi(Build.VERSION_CODES.TIRAMISU)
@@ -51,7 +54,7 @@ class BackKey(private val onDelete: () -> Unit) {
                 handler.postDelayed(repeat, HOLD_MS)
             }
 
-            override fun onBackCancelled() = stop()
+            override fun onBackCancelled() = released()
             override fun onBackInvoked() = invoked()
         } else OnBackInvokedCallback { invoked() }
         d.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_OVERLAY, cb)
@@ -63,6 +66,13 @@ class BackKey(private val onDelete: () -> Unit) {
         val wasHeld = held
         stop()
         if (!wasHeld) onDelete()
+        released()
+    }
+
+    /** Back let go: the callback goes if the text ran out while it was held. */
+    private fun released() {
+        stop()
+        if (!wanted) unregister()
     }
 
     private fun stop() {
