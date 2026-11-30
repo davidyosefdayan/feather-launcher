@@ -277,6 +277,13 @@ class HomeActivity : Activity(), HomeScreen.Host {
      */
     private fun focusDockStart() {
         if (drawerOpen || overlays.isShowing) return
+        // Came back by touch (the Back button at the bottom of the screen, which leaves the phone
+        // in keypad mode): no highlight until a key is pressed, as after any other touch.
+        if (LastInput.byTouch()) {
+            startInDock = false
+            focusPark.requestFocus()
+            return
+        }
         // Until the window has focus again it can still be in touch mode from before, which
         // refuses the highlight; then it's tried again once it has (onWindowFocusChanged).
         startInDock = !homeScreen.focusDockStart()
@@ -1681,6 +1688,7 @@ class HomeActivity : Activity(), HomeScreen.Host {
     // region Keys
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        LastInput.key(event)
         if (pinKey(event)) return true
         // OK held on the page opened its menu; letting go of it is part of that hold.
         if (homeScreen.heldOk && event.keyCode in listOf(KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER)) {

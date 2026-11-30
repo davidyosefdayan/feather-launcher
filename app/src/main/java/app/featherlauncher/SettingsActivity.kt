@@ -939,6 +939,7 @@ class SettingsActivity : Activity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        LastInput.key(event)
         // Back too: up to Android 15 it comes as a key (16 and newer give it to captureBack instead).
         keyCapture?.takeIf { overlays.isShowing || captured.isNotEmpty() }?.let { capture ->
             // Decided when the first key comes back up, so a second key pressed with it counts too.

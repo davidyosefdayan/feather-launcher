@@ -251,6 +251,7 @@ class LimitActivity : Activity() {
     override fun onBackPressed() = goHome()
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        LastInput.key(event)
         if (event.keyCode == KeyEvent.KEYCODE_BACK) {
             if (event.action == KeyEvent.ACTION_UP) goHome()
             return true
