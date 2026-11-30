@@ -48,44 +48,106 @@ class SmartSearch(private val context: Context, private val start: (Intent) -> U
 
     // region Settings
 
-    private class Setting(val name: String, val extra: String, val icon: Int, val action: String) {
-        val words = Search.words("$name $extra")
+    /**
+     * One of the phone's settings pages. [actions] are tried in order: the exact page where
+     * Android has one, then the page around it (Font size is its own page from Android 13; before
+     * that it's under Display). Pages the phone can't open aren't offered.
+     */
+    private class Setting(val name: String, val extra: String, val icon: Int, vararg val actions: String) {
+        val words = Search.words(name)
         val digitWords = words.map(Search::toDigits)
+        val extraWords = Search.words(extra)
+        val extraDigits = extraWords.map(Search::toDigits)
+        /** Stays the same, so Smart Search keeps what it learned about picking it. */
+        val id = "setting:${actions[0]}"
     }
 
     private val settings = listOf(
-        Setting("Wi-Fi", "wireless internet network", R.drawable.ic_set_wifi, Settings.ACTION_WIFI_SETTINGS),
-        Setting("Bluetooth", "headphones pair", R.drawable.ic_set_bluetooth, Settings.ACTION_BLUETOOTH_SETTINGS),
-        Setting("Mobile network", "data sim cellular", R.drawable.ic_set_network, Settings.ACTION_NETWORK_OPERATOR_SETTINGS),
+        Setting("Wi-Fi", "wifi wireless internet network", R.drawable.ic_set_wifi, Settings.ACTION_WIFI_SETTINGS),
+        Setting("Bluetooth", "headphones earbuds speaker pair", R.drawable.ic_set_bluetooth, Settings.ACTION_BLUETOOTH_SETTINGS),
+        Setting("Mobile network", "data sim cellular roaming carrier apn 4g 5g lte", R.drawable.ic_set_network, Settings.ACTION_NETWORK_OPERATOR_SETTINGS),
+        Setting("Data usage", "mobile data limit warning", R.drawable.ic_set_network, Settings.ACTION_DATA_USAGE_SETTINGS),
+        Setting("Data saver", "background data", R.drawable.ic_set_network, "android.settings.DATA_SAVER_SETTINGS"),
         Setting("Hotspot", "tethering share internet", R.drawable.ic_set_hotspot, "android.settings.TETHER_SETTINGS"),
         Setting("Airplane mode", "flight", R.drawable.ic_set_airplane, Settings.ACTION_AIRPLANE_MODE_SETTINGS),
-        Setting("Display", "brightness screen dark theme font size", R.drawable.ic_set_display, Settings.ACTION_DISPLAY_SETTINGS),
-        Setting("Sound", "volume ringtone vibrate", R.drawable.ic_set_sound, Settings.ACTION_SOUND_SETTINGS),
+        Setting("VPN", "private network", R.drawable.ic_set_security, Settings.ACTION_VPN_SETTINGS),
+        Setting("Internet", "network wifi mobile", R.drawable.ic_set_wifi, Settings.ACTION_WIRELESS_SETTINGS),
+        Setting("Wi-Fi calling", "calls over wifi", R.drawable.ic_set_wifi, "android.settings.WIFI_CALLING_SETTINGS"),
+        Setting("Call settings", "voicemail call waiting forwarding caller id", R.drawable.ic_phone_call, android.telecom.TelecomManager.ACTION_SHOW_CALL_SETTINGS),
+        Setting("Display", "screen brightness timeout sleep", R.drawable.ic_set_display, Settings.ACTION_DISPLAY_SETTINGS),
+        Setting("Dark theme", "dark mode night black", R.drawable.ic_dark_mode, "android.settings.DARK_THEME_SETTINGS", Settings.ACTION_DISPLAY_SETTINGS),
+        Setting("Night Light", "blue light warm eye comfort", R.drawable.ic_moon, "android.settings.NIGHT_DISPLAY_SETTINGS", Settings.ACTION_DISPLAY_SETTINGS),
+        Setting("Font size", "text size display size bigger zoom", R.drawable.ic_text_fields, "android.settings.TEXT_READING_SETTINGS", Settings.ACTION_DISPLAY_SETTINGS),
+        Setting("Screen timeout", "sleep screen off", R.drawable.ic_set_display, "android.settings.SCREEN_TIMEOUT_SETTINGS", Settings.ACTION_DISPLAY_SETTINGS),
+        Setting("Auto-rotate", "rotate screen rotation", R.drawable.ic_set_display, "android.settings.AUTO_ROTATE_SETTINGS", Settings.ACTION_DISPLAY_SETTINGS),
+        Setting("Screen saver", "dream", R.drawable.ic_set_display, Settings.ACTION_DREAM_SETTINGS),
+        Setting("Sound", "volume ringtone vibrate vibration silent", R.drawable.ic_set_sound, Settings.ACTION_SOUND_SETTINGS),
         Setting("Notifications", "alerts", R.drawable.ic_set_notification, "android.settings.NOTIFICATION_SETTINGS"),
-        Setting("Do not disturb", "quiet silence focus", R.drawable.ic_set_dnd, "android.settings.ZEN_MODE_SETTINGS"),
-        Setting("Battery", "power saver charging", R.drawable.ic_set_battery, Intent.ACTION_POWER_USAGE_SUMMARY),
-        Setting("Apps", "applications installed uninstall", R.drawable.ic_set_apps, Settings.ACTION_APPLICATION_SETTINGS),
-        Setting("Default apps", "home browser phone launcher", R.drawable.ic_set_apps, Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS),
+        Setting("App notifications", "notifications per app", R.drawable.ic_set_notification, "android.settings.ALL_APPS_NOTIFICATION_SETTINGS"),
+        Setting("Do not disturb", "quiet silence focus modes", R.drawable.ic_set_dnd, "android.settings.ZEN_MODE_SETTINGS"),
+        Setting("Battery", "power charging usage", R.drawable.ic_set_battery, Intent.ACTION_POWER_USAGE_SUMMARY),
+        Setting("Battery Saver", "power saving low power", R.drawable.ic_set_battery, Settings.ACTION_BATTERY_SAVER_SETTINGS),
+        Setting("Battery optimization", "background unrestricted", R.drawable.ic_set_battery, Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
+        Setting("Apps", "applications installed uninstall app info", R.drawable.ic_set_apps, Settings.ACTION_APPLICATION_SETTINGS),
+        Setting("Default apps", "home browser phone sms launcher", R.drawable.ic_set_apps, Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS),
+        Setting("Notification access", "notification listener", R.drawable.ic_set_apps, Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS),
+        Setting("Usage access", "usage stats", R.drawable.ic_set_apps, Settings.ACTION_USAGE_ACCESS_SETTINGS),
+        Setting("Display over other apps", "overlay draw", R.drawable.ic_set_apps, Settings.ACTION_MANAGE_OVERLAY_PERMISSION),
+        Setting("Install unknown apps", "apk sideload unknown sources", R.drawable.ic_set_apps, Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES),
         Setting("Storage", "space memory files", R.drawable.ic_set_storage, Settings.ACTION_INTERNAL_STORAGE_SETTINGS),
         Setting("Location", "gps", R.drawable.ic_set_location, Settings.ACTION_LOCATION_SOURCE_SETTINGS),
-        Setting("Security", "lock screen password pin fingerprint", R.drawable.ic_set_security, Settings.ACTION_SECURITY_SETTINGS),
+        Setting("Security", "lock screen password pin pattern fingerprint face unlock", R.drawable.ic_set_security, Settings.ACTION_SECURITY_SETTINGS),
+        Setting("Lock screen", "lockscreen notifications on lock screen", R.drawable.ic_set_security, "android.settings.LOCK_SCREEN_SETTINGS", Settings.ACTION_SECURITY_SETTINGS),
         Setting("Privacy", "permissions", R.drawable.ic_set_security, Settings.ACTION_PRIVACY_SETTINGS),
-        Setting("Accessibility", "talkback magnification", R.drawable.ic_set_accessibility, Settings.ACTION_ACCESSIBILITY_SETTINGS),
-        Setting("Languages", "keyboard input language", R.drawable.ic_set_language, Settings.ACTION_LOCALE_SETTINGS),
-        Setting("Date and time", "clock timezone", R.drawable.ic_set_time, Settings.ACTION_DATE_SETTINGS),
-        Setting("Accounts", "google sync users", R.drawable.ic_set_user, Settings.ACTION_SYNC_SETTINGS),
-        Setting("Connected devices", "nfc cast usb", R.drawable.ic_set_link, "android.settings.CONNECTED_DEVICES_SETTINGS"),
+        Setting("Accessibility", "talkback magnification hearing vision", R.drawable.ic_set_accessibility, Settings.ACTION_ACCESSIBILITY_SETTINGS),
+        Setting("Captions", "subtitles live caption", R.drawable.ic_set_accessibility, Settings.ACTION_CAPTIONING_SETTINGS),
+        Setting("Text-to-speech", "tts voice read aloud speech", R.drawable.ic_set_accessibility, "com.android.settings.TTS_SETTINGS"),
+        Setting("Languages", "language region", R.drawable.ic_set_language, Settings.ACTION_LOCALE_SETTINGS),
+        Setting("On-screen keyboard", "keyboard input method gboard", R.drawable.ic_keyboard, Settings.ACTION_INPUT_METHOD_SETTINGS),
+        Setting("Date and time", "clock timezone time zone", R.drawable.ic_set_time, Settings.ACTION_DATE_SETTINGS),
+        Setting("Accounts", "google sync", R.drawable.ic_set_user, Settings.ACTION_SYNC_SETTINGS),
+        Setting("Users", "multiple users guest", R.drawable.ic_set_user, "android.settings.USER_SETTINGS"),
+        // Its own page went away in newer Android; Bluetooth opens Connected devices there.
+        Setting("Connected devices", "nfc cast usb", R.drawable.ic_set_link, "android.settings.CONNECTED_DEVICES_SETTINGS", Settings.ACTION_BLUETOOTH_SETTINGS),
+        Setting("NFC", "tap to pay contactless", R.drawable.ic_set_link, Settings.ACTION_NFC_SETTINGS),
+        Setting("Cast", "screen mirror tv chromecast", R.drawable.ic_set_link, Settings.ACTION_CAST_SETTINGS),
+        Setting("Printing", "printer print", R.drawable.ic_set_link, Settings.ACTION_PRINT_SETTINGS),
+        Setting("System update", "software update android version upgrade", R.drawable.ic_set_about, "android.settings.SYSTEM_UPDATE_SETTINGS"),
         Setting("Developer options", "usb debugging", R.drawable.ic_set_code, Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS),
-        Setting("About phone", "android version model", R.drawable.ic_set_about, Settings.ACTION_DEVICE_INFO_SETTINGS),
+        Setting("About phone", "android version model phone number device name", R.drawable.ic_set_about, Settings.ACTION_DEVICE_INFO_SETTINGS),
     )
 
+    /** Each setting's page this phone can open, found the first time Smart Search looks. */
+    private val openable: Map<Setting, String> by lazy {
+        settings.mapNotNull { s ->
+            s.actions.firstOrNull { context.packageManager.resolveActivity(Intent(it), 0) != null }?.let { s to it }
+        }.toMap()
+    }
+
+    init {
+        // Found in the background, so the first letter typed doesn't wait for it.
+        io.execute { openable }
+    }
+
+    /** The phone's settings and Feather's own that match [raw], best first. */
     fun settings(raw: String): List<Found> {
         val t9 = Search.isT9(raw)
         val query = if (t9) raw else Search.normalizeText(raw)
-        return settings
-            .mapNotNull { s -> Search.score(query, if (t9) s.digitWords else s.words)?.let { s to it } }
-            .sortedBy { it.second }
-            .map { (s, _) -> Found(s.name, "Settings", "setting:${s.action}", iconRes = s.icon) { start(Intent(s.action)) } }
+        if (query.isEmpty()) return emptyList()
+        val phone = openable.mapNotNull { (s, action) ->
+            SettingsIndex.score(query, if (t9) s.digitWords else s.words, if (t9) s.extraDigits else s.extraWords)?.let { score ->
+                score to Found(s.name, "Phone settings", s.id, iconRes = s.icon) { start(Intent(action)) }
+            }
+        }
+        val app = context.getString(R.string.app_name)
+        val feather = SettingsIndex.entries.mapNotNull { e ->
+            SettingsIndex.score(query, if (t9) e.titleDigits else e.titleWords, if (t9) e.extraDigits else e.extraWords)?.let { score ->
+                score to Found(e.title, listOf(app, e.path).filter { it.isNotEmpty() }.joinToString(" › "), "feather:${e.id}", iconRes = e.icon) {
+                    start(SettingsIndex.intent(context, e))
+                }
+            }
+        }
+        return (feather + phone).sortedBy { it.first }.map { it.second }
     }
 
     // endregion
