@@ -197,8 +197,8 @@ kbd {
 /* Tiles: a photo, a few words, and the phone coming up from the bottom edge. */
 .tiles { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 14px; margin-top: 40px; }
 .tile { grid-column: span 12; position: relative; z-index: 0; overflow: hidden; border-radius: 26px; padding: 30px 26px 0; display: flex; flex-direction: column; color: #fff; background: #0c2430; }
-.tile > picture { display: contents; }
-.tile-bg { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover; z-index: -2; }
+.tile > picture { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: -2; }
+.tile-bg { width: 100%; height: 100%; object-fit: cover; }
 .tile::before { content: ""; position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: -1; background: linear-gradient(180deg, rgba(4, 18, 26, .5) 0%, rgba(4, 18, 26, 0) 55%); }
 .tile.on-light { color: var(--ink); }
 .tile.on-light::before { background: linear-gradient(180deg, rgba(255, 255, 255, .6) 0%, rgba(255, 255, 255, 0) 55%); }
