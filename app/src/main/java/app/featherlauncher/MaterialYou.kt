@@ -58,16 +58,21 @@ object MaterialYou {
             seed = WallpaperManager.getInstance(context).getWallpaperColors(WallpaperManager.FLAG_SYSTEM)?.primaryColor?.toArgb() ?: DEFAULT_SEED
             made.clear()
         }
-        return made.getOrPut(id) {
-            val (_, c, h) = lch(seed)
-            // h is in radians, as atan2 gives it; the family's turn is in degrees.
-            fromLch(100.0 - shade / 10.0, family.chroma(c), h + Math.toRadians(family.hue))
-        }
+        return made.getOrPut(id) { make(seed, family, shade) }
+    }
+
+    /** The color for [id] from a wallpaper whose main color is [seed]. */
+    internal fun forSeed(seed: Int, id: Int): Int? = colors[id]?.let { (family, shade) -> make(seed, family, shade) }
+
+    private fun make(seed: Int, family: Family, shade: Int): Int {
+        val (_, c, h) = lch(seed)
+        // h is in radians, as atan2 gives it; the family's turn is in degrees.
+        return fromLch(100.0 - shade / 10.0, family.chroma(c), h + Math.toRadians(family.hue))
     }
 
     // region Color math (CIE LCh, which tracks lightness the way eyes see it)
 
-    private fun lch(color: Int): Triple<Double, Double, Double> {
+    internal fun lch(color: Int): Triple<Double, Double, Double> {
         fun linear(v: Int) = (v / 255.0).let { if (it <= 0.04045) it / 12.92 else ((it + 0.055) / 1.055).pow(2.4) }
         val r = linear(color shr 16 and 0xFF)
         val g = linear(color shr 8 and 0xFF)

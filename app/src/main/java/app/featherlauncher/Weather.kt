@@ -57,8 +57,11 @@ object Weather {
                 }
             }.start()
         }
-        return known?.takeIf { time - it.second <= STALE }?.let { upcoming(it.third, time) }
+        return known?.let { shown(it.second, it.third, time) }
     }
+
+    /** Weather loaded at [loadedAt], as shown at [time]: nothing once it's [STALE], and only what's still to come. */
+    internal fun shown(loadedAt: Long, now: Now, time: Long): Now? = if (time - loadedAt > STALE) null else upcoming(now, time)
 
     /** The last [upcoming] result, so the same one comes back while nothing more has passed. */
     @Volatile private var trimmed: Pair<Now, Now>? = null

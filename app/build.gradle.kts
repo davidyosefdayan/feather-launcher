@@ -75,10 +75,25 @@ android {
     androidResources {
         noCompress += "dict"
     }
+
+    // Tests run on the computer (./gradlew test). Robolectric gives them Android's own classes,
+    // like the Hebrew calendar, without a phone; only the tests use it, never the app.
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+        // A failing test prints why, so it can be read in GitHub's log.
+        unitTests.all {
+            it.testLogging {
+                events("failed")
+                exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+            }
+        }
+    }
 }
 
 dependencies {
     implementation(project(":keyboard"))
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.18.1")
 }
 
 // Every Dev build has the same versionCode, so any one installs over any other, older or newer.
