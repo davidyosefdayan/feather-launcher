@@ -8,8 +8,10 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Rect
+import android.media.ExifInterface
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
@@ -316,16 +318,46 @@ object Shuffle {
 
     /** The photo at [uri], read no bigger than needed and cropped to [w] by [h]; null if it can't be read. */
     private fun decode(context: Context, uri: Uri, w: Int, h: Int): Bitmap? {
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-        if (bounds.outWidth <= 0) return null
-        var sample = 1
-        while (bounds.outWidth / (sample * 2) >= w && bounds.outHeight / (sample * 2) >= h) sample *= 2
-        val bitmap = context.contentResolver.openInputStream(uri)?.use {
-            BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
-        } ?: return null
+        val bitmap = readPhoto(context, uri, w, h) ?: return null
         // Kept cropped to the screen, so each change hands it to Android as it is.
         return crop(bitmap, w, h).also { bitmap.recycle() }
+    }
+
+    /**
+     * The photo at [uri] the right way up, read big enough to cover [w] by [h] and no bigger than
+     * needed; null if it can't be read. Cameras often save a photo on its side, with a note in
+     * the file saying how to turn it, as galleries do.
+     */
+    fun readPhoto(context: Context, uri: Uri, w: Int, h: Int): Bitmap? {
+        val resolver = context.contentResolver
+        val orientation = runCatching {
+            resolver.openInputStream(uri)?.use { ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL) }
+        }.getOrNull() ?: ExifInterface.ORIENTATION_NORMAL
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        if (bounds.outWidth <= 0) return null
+        // Turned a quarter, its width is the height on screen.
+        val turned = orientation in setOf(ExifInterface.ORIENTATION_ROTATE_90, ExifInterface.ORIENTATION_ROTATE_270,
+            ExifInterface.ORIENTATION_TRANSPOSE, ExifInterface.ORIENTATION_TRANSVERSE)
+        val width = if (turned) bounds.outHeight else bounds.outWidth
+        val height = if (turned) bounds.outWidth else bounds.outHeight
+        var sample = 1
+        while (width / (sample * 2) >= w && height / (sample * 2) >= h) sample *= 2
+        val bitmap = resolver.openInputStream(uri)?.use {
+            BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
+        } ?: return null
+        val matrix = Matrix()
+        when (orientation) {
+            ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.setScale(-1f, 1f)
+            ExifInterface.ORIENTATION_ROTATE_180 -> matrix.setRotate(180f)
+            ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.setScale(1f, -1f)
+            ExifInterface.ORIENTATION_TRANSPOSE -> { matrix.setRotate(90f); matrix.postScale(-1f, 1f) }
+            ExifInterface.ORIENTATION_ROTATE_90 -> matrix.setRotate(90f)
+            ExifInterface.ORIENTATION_TRANSVERSE -> { matrix.setRotate(-90f); matrix.postScale(-1f, 1f) }
+            ExifInterface.ORIENTATION_ROTATE_270 -> matrix.setRotate(-90f)
+            else -> return bitmap
+        }
+        return Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true).also { if (it !== bitmap) bitmap.recycle() }
     }
 
     /**
@@ -379,8 +411,17 @@ object Shuffle {
         }
     }
 
-    private fun screen(context: Context): Pair<Int, Int> {
+    /**
+     * The whole screen, the bars included, since the wallpaper runs under them. On Android 11
+     * [android.util.DisplayMetrics] leaves the navigation bar out, and a picture that short gets
+     * stretched to fit, which zooms it in and cuts off its sides.
+     */
+    fun screen(context: Context): Pair<Int, Int> {
         val m = context.resources.displayMetrics
-        return m.widthPixels to m.heightPixels
+        val real = android.graphics.Point()
+        @Suppress("DEPRECATION")
+        context.getSystemService(android.hardware.display.DisplayManager::class.java)
+            ?.getDisplay(android.view.Display.DEFAULT_DISPLAY)?.getRealSize(real)
+        return maxOf(real.x, m.widthPixels) to maxOf(real.y, m.heightPixels)
     }
 }

@@ -46,8 +46,8 @@ data class AppLimit(
         if (!enabled) return null
         // The stretch that's running started today or, if it runs past midnight, yesterday.
         for (back in 0..1) {
-            val begin = AppLimits.dayStart(now, -back) + start * MINUTE
-            if (AppLimits.dayOf(begin) in days && now >= begin && now < begin + length() * MINUTE) return begin
+            val begin = AppLimits.timeOn(now, -back, start)
+            if (AppLimits.dayOf(begin) in days && now >= begin && now < endOf(begin)) return begin
         }
         return null
     }
@@ -55,12 +55,16 @@ data class AppLimit(
     fun isOn(now: Long) = runningSince(now) != null
 
     /** When the stretch that's running ends, or null when it isn't on. */
-    fun endsAt(now: Long): Long? = runningSince(now)?.let { it + length() * MINUTE }
+    fun endsAt(now: Long): Long? = runningSince(now)?.let(::endOf)
 
     fun nextStart(now: Long): Long? = if (!enabled) null else
-        (0..7).map { AppLimits.dayStart(now, it) + start * MINUTE }.firstOrNull { it > now && AppLimits.dayOf(it) in days }
+        (0..7).map { AppLimits.timeOn(now, it, start) }.firstOrNull { it > now && AppLimits.dayOf(it) in days }
 
-    private fun length(): Int = (((end - start) + DAY) % DAY).takeIf { it > 0 } ?: DAY
+    /**
+     * When the stretch that started at [begin] ends: by the clock, the same day or the next, so
+     * on the days the clocks change it still ends at the time set, not an hour off.
+     */
+    private fun endOf(begin: Long): Long = AppLimits.timeOn(begin, if (end > start) 0 else 1, end)
 
     fun toJson(): JSONObject = JSONObject()
         .put("id", id).put("name", name).put("enabled", enabled).put("apps", JSONArray(apps.toList()))
@@ -69,9 +73,6 @@ data class AppLimit(
         .put("cooldown", cooldownMinutes).put("holdNotifications", holdNotifications).put("message", message)
 
     companion object {
-        private const val MINUTE = 60_000L
-        private const val DAY = 24 * 60
-
         fun fromJson(o: JSONObject): AppLimit? = runCatching {
             fun ints(name: String) = o.optJSONArray(name)?.let { a -> (0 until a.length()).map { a.getInt(it) }.toSet() }
             fun strings(name: String) = o.optJSONArray(name)?.let { a -> (0 until a.length()).map { a.getString(it) }.toSet() }
@@ -252,6 +253,13 @@ class AppLimits private constructor(context: Context) {
             set(Calendar.MINUTE, 0)
             set(Calendar.SECOND, 0)
             set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+
+        /** [minutes] after midnight by the clock, [plusDays] days from the day [now] falls on. */
+        internal fun timeOn(now: Long, plusDays: Int, minutes: Int): Long = Calendar.getInstance().apply {
+            timeInMillis = dayStart(now, plusDays)
+            set(Calendar.HOUR_OF_DAY, minutes / 60)
+            set(Calendar.MINUTE, minutes % 60)
         }.timeInMillis
 
         internal fun dayOf(time: Long) = Calendar.getInstance().apply { timeInMillis = time }.get(Calendar.DAY_OF_WEEK)

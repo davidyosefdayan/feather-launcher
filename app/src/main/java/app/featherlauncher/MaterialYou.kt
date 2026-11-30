@@ -60,7 +60,8 @@ object MaterialYou {
         }
         return made.getOrPut(id) {
             val (_, c, h) = lch(seed)
-            fromLch(100.0 - shade / 10.0, family.chroma(c), (h + family.hue) % 360.0)
+            // h is in radians, as atan2 gives it; the family's turn is in degrees.
+            fromLch(100.0 - shade / 10.0, family.chroma(c), h + Math.toRadians(family.hue))
         }
     }
 

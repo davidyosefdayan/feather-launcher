@@ -24,6 +24,8 @@ class LauncherService : AccessibilityService() {
     private val main = Handler(Looper.getMainLooper())
     /** The app whose activity is in front. */
     private var current: String? = null
+    /** Which of its activities that is, so Feather's own screens (Settings) aren't taken for the home screen. */
+    private var currentActivity: String? = null
     /** Window class names already checked, and whether they're activities (and not pop-ups or the keyboard). */
     private val activities = HashMap<String, Boolean>()
 
@@ -63,6 +65,7 @@ class LauncherService : AccessibilityService() {
         val cls = event.className?.toString() ?: return
         if (!isActivity(pkg, cls)) return
         current = pkg
+        currentActivity = cls
         // However an app gets opened, it's no longer new.
         NewApps.get(this).opened(pkg)
         check()
@@ -130,9 +133,11 @@ class LauncherService : AccessibilityService() {
         if (KeyShortcuts.isNumber(code)) {
             val digit = code - KeyEvent.KEYCODE_0
             val downTime = event.downTime
-            // Feather is in front but not ready for keys yet: just as the screen turns on, a number
-            // pressed straight away would be lost.
-            val waking = home == null && current == packageName && HomeActivity.running == null
+            // The home screen is in front but not ready for keys yet: just as the screen turns on, a
+            // number pressed straight away would be lost. Not Feather's other screens (Settings),
+            // where numbers type.
+            val waking = home == null && current == packageName && currentActivity == HomeActivity::class.java.name &&
+                HomeActivity.running == null
             // In other apps, a number that isn't held for a shortcut is the app's; that's known
             // without asking Android anything.
             if (home == null && !waking && KeyShortcuts.get(this).forKey(code, current, false).none { it.press == Press.LONG }) return false
