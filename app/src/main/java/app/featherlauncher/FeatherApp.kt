@@ -53,6 +53,8 @@ object KeyboardLink : KeyboardHost {
         return names
     }
 
+    override fun lastWasTouch(): Boolean? = LastInput.lastWasTouch()
+
     override fun colors(context: Context): KeyboardColors {
         val prefs = Prefs(context)
         val p = Palette.from(context, prefs.colorStyle, prefs.themeMode, prefs.accentColor)

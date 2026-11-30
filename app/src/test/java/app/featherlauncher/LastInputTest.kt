@@ -4,7 +4,9 @@ import android.view.InputDevice
 import android.view.KeyCharacterMap
 import android.view.KeyEvent
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -71,5 +73,20 @@ class LastInputTest {
         LastInput.pressed(now = 1_000)
         LastInput.key(back(virtual = true), now = 1_001)
         assertFalse(LastInput.byTouch(1_100))
+    }
+
+    /** The keyboard: keys on the screen after a touch, only the bar after a key, its own rule when unsure. */
+    @Test fun keyboardOnlyTrustsTheWatcher() {
+        LastInput.touched(now = 1_000)
+        assertNull(LastInput.lastWasTouch())
+        LastInput.watching = true
+        assertEquals(true, LastInput.lastWasTouch())
+        LastInput.pressed(now = 1_100)
+        assertEquals(false, LastInput.lastWasTouch())
+    }
+
+    @Test fun keyboardCantTellBeforeAnything() {
+        LastInput.watching = true
+        assertNull(LastInput.lastWasTouch())
     }
 }

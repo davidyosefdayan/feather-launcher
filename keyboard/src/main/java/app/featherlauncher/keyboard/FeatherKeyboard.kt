@@ -160,8 +160,10 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
     }
 
     /**
-     * Touching a text box asks for the keyboard outright; an app showing it on its own only
-     * suggests it, which phones with keys ignore, as Android does.
+     * On a phone with number keys, a text box reached with a finger gets the keys on the screen,
+     * and one reached with the keys gets only the bar, so the number keys type and the app isn't
+     * covered. When the launcher can't tell which was used last, a tap on the box (which asks
+     * for the keyboard outright) gets the keys, and a box an app selects by itself gets the bar.
      */
     override fun onShowInputRequested(flags: Int, configChange: Boolean): Boolean {
         if (showingForKeys) {
@@ -169,12 +171,9 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
             return true
         }
         val asked = flags and InputMethod.SHOW_EXPLICIT != 0
-        if (!hasKeypad || asked || !settings.keypadTyping) {
-            touchShown = true
-            refresh()
-            return true
-        }
-        return false
+        touchShown = !hasKeypad || !settings.keypadTyping || (host?.lastWasTouch() ?: asked)
+        refresh()
+        return true
     }
 
     /** Whether the keys are on the screen, rather than only the bar for typing with the number keys. */

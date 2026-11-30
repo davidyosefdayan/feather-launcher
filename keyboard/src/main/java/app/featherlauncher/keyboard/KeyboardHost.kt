@@ -22,6 +22,13 @@ interface KeyboardHost {
     /** Names to suggest as words, such as the person's contacts. Called off the main thread. */
     fun names(context: Context): List<String> = emptyList()
 
+    /**
+     * Whether the last thing done on the phone was a touch (true) or a key press (false); null
+     * when the app can't tell. Decides whether a text box gets the keys on the screen or only
+     * the bar for typing with the number keys.
+     */
+    fun lastWasTouch(): Boolean? = null
+
     /** The keyboard's colors, following the app's theme. */
     fun colors(context: Context): KeyboardColors? = null
 }
