@@ -11,23 +11,32 @@ import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
 
 /**
- * Back while typing with the number keys, for apps on Android 13 and later that take Back through
- * callbacks instead of key presses (predictive back): the keyboard never sees the key there, so
- * it takes Back with a callback of its own while there's something to delete.
+ * Back while typing on a phone with number keys, for apps on Android 13 and later that take Back
+ * through callbacks instead of key presses (predictive back): the keyboard never sees the key
+ * there, so it takes Back with a callback of its own while there's something to delete.
  *
- * A press calls [onPress]; held (Android 14 and later tell when Back went down), [onHold].
+ * A press calls [onDelete] once. Held (Android 14 and later tell when Back went down), it keeps
+ * calling it until Back is let go, as holding the key does elsewhere.
  */
-class BackKey(private val onPress: () -> Unit, private val onHold: () -> Unit) {
+class BackKey(private val onDelete: () -> Unit) {
     private var dispatcher: OnBackInvokedDispatcher? = null
     private var callback: OnBackInvokedCallback? = null
     private val handler = Handler(Looper.getMainLooper())
+    /** Back is down: the callback stays until it's let go, or letting go would go back. */
+    private var down = false
     private var held = false
-    private val hold = Runnable { held = true }
+    private val repeat: Runnable = object : Runnable {
+        override fun run() {
+            held = true
+            onDelete()
+            handler.postDelayed(this, REPEAT_MS)
+        }
+    }
 
     /** Takes Back in [window] while [take] is true. */
     fun update(window: Dialog?, take: Boolean) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
-        if (take && window != null) register(window) else unregister()
+        if (take && window != null) register(window) else if (!down) unregister()
     }
 
     @TargetApi(Build.VERSION_CODES.TIRAMISU)
@@ -37,11 +46,12 @@ class BackKey(private val onPress: () -> Unit, private val onHold: () -> Unit) {
         unregister()
         val cb = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) object : OnBackAnimationCallback {
             override fun onBackStarted(backEvent: BackEvent) {
+                down = true
                 held = false
-                handler.postDelayed(hold, HOLD_MS)
+                handler.postDelayed(repeat, HOLD_MS)
             }
 
-            override fun onBackCancelled() = handler.removeCallbacks(hold)
+            override fun onBackCancelled() = stop()
             override fun onBackInvoked() = invoked()
         } else OnBackInvokedCallback { invoked() }
         d.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_OVERLAY, cb)
@@ -50,16 +60,20 @@ class BackKey(private val onPress: () -> Unit, private val onHold: () -> Unit) {
     }
 
     private fun invoked() {
-        handler.removeCallbacks(hold)
-        if (held) {
-            held = false
-            onHold()
-        } else onPress()
+        val wasHeld = held
+        stop()
+        if (!wasHeld) onDelete()
+    }
+
+    private fun stop() {
+        handler.removeCallbacks(repeat)
+        down = false
+        held = false
     }
 
     fun unregister() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
-        handler.removeCallbacks(hold)
+        stop()
         callback?.let { dispatcher?.unregisterOnBackInvokedCallback(it) }
         callback = null
         dispatcher = null
@@ -67,5 +81,6 @@ class BackKey(private val onPress: () -> Unit, private val onHold: () -> Unit) {
 
     companion object {
         const val HOLD_MS = 500L
+        const val REPEAT_MS = 50L
     }
 }

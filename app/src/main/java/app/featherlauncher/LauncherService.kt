@@ -126,9 +126,11 @@ class LauncherService : AccessibilityService() {
         val home = HomeActivity.running?.takeIf { (current == packageName || current == null) && it.atHome() && !locked }
         // While a text box is being typed in, numbers are the keyboard's, held or not: a T9 keyboard
         // turns presses of a number into its letters, so it needs every one. Feather's own keyboard
-        // gets * and # too, and does the shortcut itself when one is held.
+        // gets * and # too, and does the shortcut itself when one is held, and Back while there's
+        // something for it to delete (held, it keeps deleting).
         val typing by lazy(LazyThreadSafetyMode.NONE) {
-            (KeyShortcuts.isNumber(code) || FeatherKeyboard.typing && KeyShortcuts.typesInTextBoxes(code)) && isTyping()
+            (KeyShortcuts.isNumber(code) || FeatherKeyboard.typing && KeyShortcuts.typesInTextBoxes(code) ||
+                code == KeyEvent.KEYCODE_BACK && FeatherKeyboard.deletesOnBack) && isTyping()
         }
 
         // Two keys together. The first one has already done its usual thing; the second sets off the shortcut.
