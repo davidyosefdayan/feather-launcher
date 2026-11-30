@@ -46,7 +46,9 @@ export async function startTour() {
     if (written.get(el) === key) return;
     written.set(el, key);
     el.style.opacity = opacity.toFixed(3);
-    el.style.visibility = opacity > 0.004 ? "visible" : "hidden";
+    // Faded out, not hidden: screen readers still read every step's words. Words that can't be
+    // seen don't take clicks or text selection from the ones that can.
+    el.style.pointerEvents = opacity > 0.004 ? "" : "none";
     if (shift !== undefined) el.style.setProperty("--shift", `${shift.toFixed(1)}px`);
   };
 
@@ -98,9 +100,9 @@ export async function startTour() {
     // On the stage the words don't move with the page. Off it, they go back into their steps.
     copies.forEach((copy, j) => {
       if (on) words.append(copy); else acts[j + 1].prepend(copy);
-      if (!on) { copy.style.opacity = copy.style.visibility = ""; copy.style.removeProperty("--shift"); }
+      if (!on) { copy.style.opacity = copy.style.pointerEvents = ""; copy.style.removeProperty("--shift"); }
     });
-    if (!on) { hero.style.opacity = hero.style.visibility = ""; return; }
+    if (!on) { hero.style.opacity = hero.style.pointerEvents = ""; return; }
     fit();
     place();
     start();
