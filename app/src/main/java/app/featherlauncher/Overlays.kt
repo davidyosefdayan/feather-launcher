@@ -405,10 +405,7 @@ class Overlays(private val root: FrameLayout, private val palette: () -> Palette
             }
         }) else null)
         field.requestFocus()
-        field.post {
-            ctx.getSystemService(android.view.inputmethod.InputMethodManager::class.java)
-                .showSoftInput(field, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
-        }
+        field.post { Ui.showKeyboard(field) }
     }
 
     /** A card in the middle of the screen, for folders. */

@@ -107,7 +107,7 @@ class FeedbackSettings(private val s: SettingsActivity) {
             s.feedbackFocus = false
             field.requestFocus()
             field.setSelection(field.text.length)
-            field.post { s.getSystemService(InputMethodManager::class.java).showSoftInput(field, InputMethodManager.SHOW_IMPLICIT) }
+            field.post { Ui.showKeyboard(field) }
         }
     }
 

@@ -13,6 +13,16 @@ import kotlin.math.roundToInt
 
 /** Spacing, radii and type used everywhere. Change a value here and every screen follows. */
 object Ui {
+    /**
+     * Brings up the keyboard for a text box that just got focus. After a tap it's asked for
+     * outright; from the keys it's only suggested, which phones with a keypad skip, so the
+     * number keys type with just the suggestion bar showing.
+     */
+    fun showKeyboard(v: View) {
+        val flags = if (v.isInTouchMode) 0 else android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT
+        v.context.getSystemService(android.view.inputmethod.InputMethodManager::class.java).showSoftInput(v, flags)
+    }
+
     const val SPACE_XS = 4
     const val SPACE_S = 8
     const val SPACE_M = 12
