@@ -21,7 +21,7 @@ class CalendarSettings(private val s: SettingsActivity) {
 
         content.addView(s.spacer())
         content.addView(Components.group(s, p, listOf(
-            Components.row(s, p, R.drawable.ic_location, "Location", prefs.chosenPlace?.name ?: "Current location",
+            Components.row(s, p, 0, "Location", prefs.chosenPlace?.name ?: "Current location",
                 chevron = true, inset = Ui.SPACE_L) { locationSheet() },
         )))
         when {
@@ -39,7 +39,7 @@ class CalendarSettings(private val s: SettingsActivity) {
         val sunset = place?.let { Zmanim.sun(now, it, Zmanim.SUNRISE, false) }
         val hebrewCalendar = prefs.secondCalendar == SecondCalendar.HEBREW
         content.addView(Components.group(s, p, listOfNotNull(
-            Components.row(s, p, R.drawable.ic_calendar, "Second calendar", prefs.secondCalendar.label, chevron = true, inset = Ui.SPACE_L) {
+            Components.row(s, p, 0, "Second calendar", prefs.secondCalendar.label, chevron = true, inset = Ui.SPACE_L) {
                 val calendars = SecondCalendar.entries
                 Components.choiceSheet(s, p, s.overlays, "Second calendar",
                     calendars.map { c -> (c.format(now, sunset)?.let { "${c.label} · $it" } ?: c.label) to null },
@@ -48,7 +48,7 @@ class CalendarSettings(private val s: SettingsActivity) {
                     s.build()
                 }
             },
-            if (hebrewCalendar) Components.toggleRow(s, p, R.drawable.ic_text_fields, "Show in Hebrew", prefs.hebrewInHebrew) {
+            if (hebrewCalendar) Components.toggleRow(s, p, 0, "Show in Hebrew", prefs.hebrewInHebrew) {
                 prefs.hebrewInHebrew = it
                 s.build()
             } else null,
@@ -60,7 +60,7 @@ class CalendarSettings(private val s: SettingsActivity) {
         content.addView(s.heading(p, "Daily times"))
         content.addView(s.spacer())
         val rows = mutableListOf(
-            Components.row(s, p, R.drawable.ic_sunrise, "Times", if (zmanim) "Zmanim" else "Sunrise and sunset",
+            Components.row(s, p, 0, "Times", if (zmanim) "Zmanim" else "Sunrise and sunset",
                 chevron = true, inset = Ui.SPACE_L) {
                 Components.choiceSheet(s, p, s.overlays, "Times", listOf("Zmanim" to null, "Sunrise and sunset" to null),
                     if (zmanim) 0 else 1) {
@@ -70,7 +70,7 @@ class CalendarSettings(private val s: SettingsActivity) {
             },
         )
         if (zmanim) {
-            rows += Components.row(s, p, R.drawable.ic_sunrise, "Sof zman Shema and Tefila", if (prefs.zmanMagenAvraham) "Magen Avraham" else "Gra",
+            rows += Components.row(s, p, 0, "Sof zman Shema and Tefila", if (prefs.zmanMagenAvraham) "Magen Avraham" else "Gra",
                 chevron = true, inset = Ui.SPACE_L) {
                 Components.choiceSheet(s, p, s.overlays, "Sof zman Shema and Tefila", listOf("Gra" to null, "Magen Avraham" to null),
                     if (prefs.zmanMagenAvraham) 1 else 0) {
@@ -78,7 +78,7 @@ class CalendarSettings(private val s: SettingsActivity) {
                     s.build()
                 }
             }
-            rows += Components.row(s, p, R.drawable.ic_sunset, "Candle lighting", "${prefs.candleMinutes} min before shkiah",
+            rows += Components.row(s, p, 0, "Candle lighting", "${prefs.candleMinutes} min before shkiah",
                 chevron = true, inset = Ui.SPACE_L) {
                 val minutes = listOf(18, 20, 22, 30, 40)
                 Components.choiceSheet(s, p, s.overlays, "Candle lighting", minutes.map { "$it minutes before shkiah" to null },
@@ -88,7 +88,7 @@ class CalendarSettings(private val s: SettingsActivity) {
                 }
             }
         }
-        if (place != null) rows += Components.row(s, p, R.drawable.ic_time, if (zmanim) "Today's zmanim" else "Today's times",
+        if (place != null) rows += Components.row(s, p, 0, if (zmanim) "Today's zmanim" else "Today's times",
             chevron = true, inset = Ui.SPACE_L) {
             ZmanimSheet.show(s, p, s.overlays, place)
         }
@@ -103,27 +103,28 @@ class CalendarSettings(private val s: SettingsActivity) {
         }
         val jewish = prefs.secondCalendar == SecondCalendar.HEBREW
         content.addView(Components.group(s, p, listOfNotNull(
-            toggle(R.drawable.ic_sunrise, "Weather", prefs.glanceWeather) { prefs.glanceWeather = it },
-            if (jewish) toggle(R.drawable.ic_calendar, "Holidays", prefs.glanceHolidays) { prefs.glanceHolidays = it } else null,
-            if (jewish) toggle(R.drawable.ic_calendar, "Parsha of the week", prefs.glanceParsha) { prefs.glanceParsha = it } else null,
-            if (jewish) toggle(R.drawable.ic_calendar, "Omer", prefs.glanceOmer) { prefs.glanceOmer = it } else null,
-            if (jewish) toggle(R.drawable.ic_calendar, "Daf Yomi", prefs.glanceDaf) { prefs.glanceDaf = it } else null,
+            toggle(0, "Weather", prefs.glanceWeather) { prefs.glanceWeather = it },
+            if (jewish) toggle(0, "Holidays", prefs.glanceHolidays) { prefs.glanceHolidays = it } else null,
+            if (jewish) toggle(0, "Parsha of the week", prefs.glanceParsha) { prefs.glanceParsha = it } else null,
+            if (jewish) toggle(0, "Omer", prefs.glanceOmer) { prefs.glanceOmer = it } else null,
+            if (jewish) toggle(0, "Daf Yomi", prefs.glanceDaf) { prefs.glanceDaf = it } else null,
         )))
         content.addView(Components.footnote(s, p, if (jewish)
             "Shown next to the date. Holidays appear on their dates, and the Omer count appears during the Omer."
             else "Shows the temperature under the time."))
+        content.addView(s.heading(p, "Up next"))
         content.addView(s.spacer())
         content.addView(Components.group(s, p, listOfNotNull(
-            toggle(R.drawable.ic_calendar, "Next event", prefs.clockEvent) { prefs.clockEvent = it },
-            toggle(R.drawable.ic_time, "Next alarm", prefs.glanceAlarm) { prefs.glanceAlarm = it },
-            if (jewish) toggle(R.drawable.ic_sunset, "Candle lighting", prefs.glanceCandles) { prefs.glanceCandles = it } else null,
-            if (jewish) toggle(R.drawable.ic_calendar, "Coming holidays", prefs.glanceUpcoming) { prefs.glanceUpcoming = it } else null,
-            toggle(R.drawable.ic_time, if (zmanim) "Next zman" else "Next sunrise or sunset", prefs.clockZman) { prefs.clockZman = it },
+            toggle(0, "Next event", prefs.clockEvent) { prefs.clockEvent = it },
+            toggle(0, "Next alarm", prefs.glanceAlarm) { prefs.glanceAlarm = it },
+            if (jewish) toggle(0, "Candle lighting", prefs.glanceCandles) { prefs.glanceCandles = it } else null,
+            if (jewish) toggle(0, "Coming holidays", prefs.glanceUpcoming) { prefs.glanceUpcoming = it } else null,
+            toggle(0, if (zmanim) "Next zman" else "Next sunrise or sunset", prefs.clockZman) { prefs.clockZman = it },
         )))
         content.addView(Components.footnote(s, p, buildString {
-            append("Up next shows the most pressing of these, and the clock shows two under the time.")
-            if (jewish) append(" Candle lighting shows on Friday and Erev Yom Tov.")
-            append(" The alarm shows in the evening.")
+            append("Up next shows the most pressing one, and the clock shows two under the time.")
+            if (jewish) append(" Candle lighting shows on Friday and Erev Yom Tov, and the alarm in the evening.")
+            else append(" The alarm shows in the evening.")
         }))
         if (prefs.clockEvent && !granted(Manifest.permission.READ_CALENDAR)) needs(p, Setup.items.first { it.title == "Calendar" })
     }
@@ -135,7 +136,7 @@ class CalendarSettings(private val s: SettingsActivity) {
         val column = android.widget.LinearLayout(s).apply {
             orientation = android.widget.LinearLayout.VERTICAL
             setPadding(0, 0, 0, s.dp(Ui.SPACE_M))
-            addView(Components.row(s, p, R.drawable.ic_location, "Current location", subtitle = "Where the phone is",
+            addView(Components.row(s, p, 0, "Current location", subtitle = "Where the phone is",
                 color = if (chosen == null) p.accent else p.text) {
                 prefs.chosenPlace = null
                 s.overlays.dismiss()
@@ -173,7 +174,7 @@ class CalendarSettings(private val s: SettingsActivity) {
                     orientation = android.widget.LinearLayout.VERTICAL
                     setPadding(0, 0, 0, s.dp(Ui.SPACE_M))
                     found.forEach { place ->
-                        addView(Components.row(s, p, R.drawable.ic_location, place.name, subtitle = place.area) {
+                        addView(Components.row(s, p, 0, place.name, subtitle = place.area) {
                             prefs.chosenPlace = place
                             s.overlays.dismiss()
                             s.build()

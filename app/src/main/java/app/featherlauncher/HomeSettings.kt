@@ -32,14 +32,14 @@ class HomeSettings(private val s: SettingsActivity) {
         content.addView(s.spacer())
         val size = prefs.homeSize
         content.addView(Components.group(s, p, listOf(
-            Components.row(s, p, R.drawable.ic_grid, "App grid", size.label, chevron = true, inset = Ui.SPACE_L) {
+            Components.row(s, p, 0, "App grid", size.label, chevron = true, inset = Ui.SPACE_L) {
                 s.open(SettingsActivity.Page.GRID)
             },
-            Components.toggleRow(s, p, R.drawable.ic_dock, "Dock", prefs.showDock) {
+            Components.toggleRow(s, p, 0, "Dock", prefs.showDock) {
                 prefs.showDock = it
                 show(preview, size)
             },
-            Components.toggleRow(s, p, R.drawable.ic_text_fields, "App names", prefs.showLabels) {
+            Components.toggleRow(s, p, 0, "App names", prefs.showLabels) {
                 prefs.showLabels = it
                 show(preview, size)
             },

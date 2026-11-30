@@ -22,7 +22,8 @@ class LimitSettings(private val s: SettingsActivity) {
 
     fun build(p: Palette) {
         val content = s.content
-        accessNeeded(p)
+        // Asked for once there's a limit to enforce, not before.
+        if (limits.limits.isNotEmpty()) accessNeeded(p)
 
         val locked = lockCard(p)
 
@@ -45,10 +46,10 @@ class LimitSettings(private val s: SettingsActivity) {
         content.addView(s.spacer())
         val guard = limits.guard
         content.addView(Components.group(s, p, listOfNotNull(
-            Components.row(s, p, R.drawable.ic_lock, "Changes allowed", guard.label, chevron = true, inset = Ui.SPACE_L) {
+            Components.row(s, p, 0, "Changes allowed", guard.label, chevron = true, inset = Ui.SPACE_L) {
                 guarded { guardSheet() }
             },
-            if (guard == AppLimits.Guard.WAIT) Components.row(s, p, R.drawable.ic_hourglass, "Wait before changing limits",
+            if (guard == AppLimits.Guard.WAIT) Components.row(s, p, 0, "Wait before changing limits",
                 AppLimits.formatDuration(limits.guardWaitSeconds), chevron = true, inset = Ui.SPACE_L) {
                 guarded {
                     durationSheet("Wait before changing limits", listOf(30, 60, 2 * 60, 5 * 60, 10 * 60, 15 * 60), limits.guardWaitSeconds) {
@@ -81,13 +82,13 @@ class LimitSettings(private val s: SettingsActivity) {
         content.addView(s.spacer())
         val count = limit.apps.count { pkg -> s.visibleApps.any { it.packageName == pkg } }
         content.addView(Components.group(s, p, listOf(
-            Components.toggleRow(s, p, limit.strictness.icon, "Enable limit", limit.enabled) { change(limit.copy(enabled = it)) },
-            Components.row(s, p, R.drawable.ic_edit, "Name", limit.name, chevron = true, inset = Ui.SPACE_L) {
+            Components.toggleRow(s, p, 0, "Enable limit", limit.enabled) { change(limit.copy(enabled = it)) },
+            Components.row(s, p, 0, "Name", limit.name, chevron = true, inset = Ui.SPACE_L) {
                 guarded {
                     s.overlays.showInput("Name", limit.name, "Name") { change(limit.copy(name = it)) }
                 }
             },
-            Components.row(s, p, R.drawable.ic_app_list, "Apps",
+            Components.row(s, p, 0, "Apps",
                 if (count == 0) "Choose" else if (count == 1) "1 app" else "$count apps", chevron = true, inset = Ui.SPACE_L) {
                 guarded { appsSheet(limit) }
             },
@@ -96,7 +97,7 @@ class LimitSettings(private val s: SettingsActivity) {
         content.addView(s.heading(p, "When"))
         content.addView(s.spacer())
         val whenRows = mutableListOf<View>(
-            Components.toggleRow(s, p, R.drawable.ic_time, "All day", limit.allDay) { allDay ->
+            Components.toggleRow(s, p, 0, "All day", limit.allDay) { allDay ->
                 change(if (allDay) limit.copy(start = 0, end = 0) else limit.copy(start = 22 * 60, end = 7 * 60))
             },
         )
@@ -122,11 +123,11 @@ class LimitSettings(private val s: SettingsActivity) {
         if (limit.strictness == Strictness.WAIT) {
             content.addView(s.spacer())
             content.addView(Components.group(s, p, listOf(
-                Components.row(s, p, R.drawable.ic_hourglass, "Wait before opening", AppLimits.formatDuration(limit.waitSeconds),
+                Components.row(s, p, 0, "Wait before opening", AppLimits.formatDuration(limit.waitSeconds),
                     chevron = true, inset = Ui.SPACE_L) {
                     guarded { durationSheet("Wait before opening", listOf(10, 15, 30, 60, 120), limit.waitSeconds) { change(limit.copy(waitSeconds = it)) } }
                 },
-                Components.row(s, p, R.drawable.ic_time, "Time allowed after opening", AppLimits.formatDuration(limit.openMinutes * 60),
+                Components.row(s, p, 0, "Time allowed after opening", AppLimits.formatDuration(limit.openMinutes * 60),
                     chevron = true, inset = Ui.SPACE_L) {
                     guarded {
                         durationSheet("Time allowed after opening", listOf(1, 2, 5, 10, 15, 30).map { it * 60 }, limit.openMinutes * 60) {
@@ -134,7 +135,7 @@ class LimitSettings(private val s: SettingsActivity) {
                         }
                     }
                 },
-                Components.row(s, p, R.drawable.ic_history, "Cooldown", AppLimits.formatDuration(limit.cooldownMinutes * 60),
+                Components.row(s, p, 0, "Cooldown", AppLimits.formatDuration(limit.cooldownMinutes * 60),
                     chevron = true, inset = Ui.SPACE_L) {
                     guarded {
                         durationSheet("Cooldown", listOf(0, 1, 2, 5, 10, 15, 30).map { it * 60 }, limit.cooldownMinutes * 60) {
@@ -154,7 +155,7 @@ class LimitSettings(private val s: SettingsActivity) {
 
         content.addView(s.spacer())
         content.addView(Components.group(s, p, listOf(
-            Components.row(s, p, R.drawable.ic_message, "Message", subtitle = limit.message.ifBlank { "None" }, chevron = true, inset = Ui.SPACE_L) {
+            Components.row(s, p, 0, "Message", subtitle = limit.message.ifBlank { "None" }, chevron = true, inset = Ui.SPACE_L) {
                 guarded { s.overlays.showInputAllowingEmpty("Message", limit.message, "Message shown when you try to open a limited app") { change(limit.copy(message = it)) } }
             },
         )))
@@ -162,8 +163,10 @@ class LimitSettings(private val s: SettingsActivity) {
         content.addView(s.heading(p, "Notifications"))
         content.addView(s.spacer())
         content.addView(Components.group(s, p, listOf(
-            Components.toggleRow(s, p, R.drawable.ic_notification_off, "Hold notifications", limit.holdNotifications) {
+            Components.toggleRow(s, p, 0, "Hold notifications", limit.holdNotifications) {
                 change(limit.copy(holdNotifications = it))
+                // Holding needs notification access; turning it on is the moment to ask.
+                if (it && !NotificationService.isEnabled(s)) Setup.NOTIFICATIONS.start(s)
             },
         )))
         content.addView(Components.footnote(s, p, if (NotificationService.isEnabled(s))

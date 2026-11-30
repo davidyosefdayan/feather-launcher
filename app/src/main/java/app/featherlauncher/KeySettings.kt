@@ -46,7 +46,8 @@ class KeySettings(private val s: SettingsActivity) {
 
     fun build(p: Palette) {
         val content = s.content
-        if (!LauncherService.isEnabled(s)) {
+        // Asked for once there's a shortcut that needs it, not before.
+        if (shortcuts.list.isNotEmpty() && !LauncherService.isEnabled(s)) {
             content.addView(s.spacer())
             content.addView(Components.group(s, p, listOf(
                 Components.row(s, p, R.drawable.ic_unlock, "Accessibility access", "Off", color = p.danger,
@@ -55,14 +56,14 @@ class KeySettings(private val s: SettingsActivity) {
                 },
             )))
             content.addView(Components.footnote(s, p,
-                "Allow accessibility access to use key shortcuts and hold number keys for actions instead of speed dial. Open ${s.getString(R.string.app_name)} in Accessibility and turn it on."))
+                "Key shortcuts need this. In Accessibility, open ${s.getString(R.string.app_name)} and turn it on."))
         }
 
         content.addView(s.heading(p, "Gestures"))
         content.addView(s.spacer())
         val down = listOf("Smart Search", "Notifications")
         content.addView(Components.group(s, p, listOf(
-            Components.row(s, p, R.drawable.ic_swipe, "Swipe down", down[if (prefs.swipeDownSearch) 0 else 1],
+            Components.row(s, p, 0, "Swipe down", down[if (prefs.swipeDownSearch) 0 else 1],
                 chevron = true, inset = Ui.SPACE_L) {
                 Components.choiceSheet(s, p, s.overlays, "Swipe down on the home screen", down.map { it to null },
                     if (prefs.swipeDownSearch) 0 else 1) {
@@ -160,9 +161,9 @@ class KeySettings(private val s: SettingsActivity) {
 
         content.addView(s.spacer())
         content.addView(Components.group(s, p, listOf(
-            Components.row(s, p, R.drawable.ic_keyboard, "Key", keyLabel(draft) ?: "Choose",
+            Components.row(s, p, 0, "Key", keyLabel(draft) ?: "Choose",
                 chevron = true, inset = Ui.SPACE_L) { captureKey(draft) },
-            Components.row(s, p, draft.action?.type?.icon ?: R.drawable.ic_hotkey, "Action",
+            Components.row(s, p, 0, "Action",
                 draft.action?.let { KeyShortcuts.describe(it, ::appLabel) } ?: "Choose", chevron = true, inset = Ui.SPACE_L) {
                 pickAction("Choose an action", draft.action) { picked ->
                     draft.action = picked
@@ -192,7 +193,7 @@ class KeySettings(private val s: SettingsActivity) {
         if (draft.scope == Scope.APP) {
             content.addView(s.spacer())
             content.addView(Components.group(s, p, listOf(
-                Components.row(s, p, R.drawable.ic_app_list, "App", draft.app?.let(::packageLabel) ?: "Choose",
+                Components.row(s, p, 0, "App", draft.app?.let(::packageLabel) ?: "Choose",
                     chevron = true, inset = Ui.SPACE_L) { pickScopeApp(draft) },
             )))
         }
