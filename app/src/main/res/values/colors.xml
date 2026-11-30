@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Feather Launcher's icon: a white feather on pastel blue. -->
-    <color name="icon_background">#FFA9CDF3</color>
+    <!-- Feather Launcher's icon: the logo's quill in white on its ocean blue. -->
+    <color name="icon_background">#FF0A7EA4</color>
 </resources>

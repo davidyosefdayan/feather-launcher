@@ -33,6 +33,9 @@ class OnboardingActivity : Activity() {
     private lateinit var root: FrameLayout
     private var insets = Rect()
     private var step = 0
+    /** The welcome logo drawing itself in (kept so a page rebuilt meanwhile carries on), and whether it's done. */
+    private var intro: FeatherLogoView? = null
+    private var introDone = false
 
     private val steps: List<() -> View> = listOf(::welcome, ::homeScreen, ::arrange, ::getAround, ::done)
 
@@ -41,6 +44,7 @@ class OnboardingActivity : Activity() {
         @Suppress("DEPRECATION")
         window.setDecorFitsSystemWindows(false)
         prefs = Prefs(this)
+        introDone = savedInstanceState?.getBoolean(INTRO_DONE) ?: false
         palette = Palette.from(this, prefs.colorStyle, prefs.themeMode, prefs.accentColor)
         root = FrameLayout(this).apply { setBackgroundColor(palette.surface) }
         setContentView(root)
@@ -59,6 +63,16 @@ class OnboardingActivity : Activity() {
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) onBackInvokedDispatcher.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT) { back() }
         show(0, animate = false)
+    }
+
+    override fun onEnterAnimationComplete() {
+        super.onEnterAnimationComplete()
+        intro?.start()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(INTRO_DONE, introDone || intro?.isDrawingIn == true)
     }
 
     override fun onResume() {
@@ -114,12 +128,36 @@ class OnboardingActivity : Activity() {
 
     // region Pages
 
-    private fun welcome() = page(
-        art = appIcon(),
-        title = "Welcome to Feather Launcher",
-        body = "A light, fast home screen that keeps your phone calm and simple.",
-        primary = "Get started" to ::next,
-    )
+    /**
+     * The logo draws itself in, and the line and the button fade in as the quill settles. Only the
+     * first time: going back to this page shows it still. "Get started" (or OK on a keypad) before
+     * then skips to the end.
+     */
+    private fun welcome(): View {
+        val logo = Components.logo(this, palette, 58)
+        val page = page(
+            art = logo,
+            title = "",
+            body = "A light, fast home screen that keeps your phone calm and simple.",
+            primary = "Get started" to { if (introDone) next() else logo.finish() },
+        ) as ViewGroup
+        if (!introDone) {
+            // the quill comes in from beyond the logo's edges
+            page.clipChildren = false
+            val rest = (0 until page.childCount).map(page::getChildAt).filter { it !== logo }
+            rest.forEach { it.alpha = 0f }
+            logo.drawIn(intro?.startedAt ?: -1L) {
+                introDone = true
+                // the line of text first, then the button just after
+                rest.filter { it.visibility == View.VISIBLE }.forEachIndexed { i, v ->
+                    v.translationY = dp(10f)
+                    v.animate().alpha(1f).translationY(0f).setStartDelay(60L * i).setDuration(700).setInterpolator(DecelerateInterpolator(1.6f)).start()
+                }
+            }
+            intro = logo
+        }
+        return page
+    }
 
     private fun homeScreen() = page(
         art = symbol(R.drawable.ic_home),
@@ -229,6 +267,7 @@ class OnboardingActivity : Activity() {
                 style(TextStyle.Title, p.text)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 26f)
                 gravity = Gravity.CENTER
+                if (title.isEmpty()) visibility = View.GONE
             }
             val text = body?.let {
                 TextView(context).apply {
@@ -280,16 +319,6 @@ class OnboardingActivity : Activity() {
                 background = Ui.rounded(context, if (current) palette.accent else palette.surfaceHigh, Ui.RADIUS_PILL)
             }, LinearLayout.LayoutParams(dp(if (current) 20 else 8), dp(8)).apply { setMargins(dp(3), 0, dp(3), 0) })
         }
-    }
-
-    /** The app's own icon, large: the feather on its blue tile. */
-    private fun appIcon(): View = ImageView(this).apply {
-        setImageDrawable(getDrawable(R.mipmap.ic_launcher))
-        layoutParams = LinearLayout.LayoutParams(dp(112), dp(112))
-        clipToOutline = true
-        background = Ui.rounded(this@OnboardingActivity, 0, 30)
-    }.let { icon ->
-        FrameLayout(this).apply { addView(icon, FrameLayout.LayoutParams(dp(112), dp(112))) }
     }
 
     /** A line icon on a soft round tile in the accent color. */
@@ -408,6 +437,7 @@ class OnboardingActivity : Activity() {
 
     companion object {
         private const val PRIMARY = "primary"
+        private const val INTRO_DONE = "introDone"
 
         /** Opens the welcome the first time the launcher runs. */
         fun showIfNeeded(context: Context): Boolean {

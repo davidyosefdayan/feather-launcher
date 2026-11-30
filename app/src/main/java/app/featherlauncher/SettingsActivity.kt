@@ -401,11 +401,14 @@ class SettingsActivity : Activity() {
                 (if (hiddenCount == 0) "None" else "$hiddenCount apps") + if (prefs.hiddenPin != null) " · PIN on" else ""),
         )))
         system(p)
+        content.addView(Components.logo(this, p, 30).apply {
+            (layoutParams as LinearLayout.LayoutParams).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = dp(Ui.SPACE_XL) }
+        })
         content.addView(TextView(this).apply {
-            text = "${getString(R.string.app_name)} ${packageManager.getPackageInfo(packageName, 0).versionName}"
+            text = "Version ${packageManager.getPackageInfo(packageName, 0).versionName}"
             style(TextStyle.Caption, p.textTertiary)
             gravity = Gravity.CENTER
-            setPadding(0, dp(Ui.SPACE_XL), 0, 0)
+            setPadding(0, dp(Ui.SPACE_S), 0, 0)
         })
     }
 

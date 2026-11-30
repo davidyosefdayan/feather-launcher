@@ -1,22 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- MingCute's quill (Apache 2.0), white, centered in the 108dp adaptive icon so it fills
-     about two thirds of the visible 72dp; still inside the 66dp circle any launcher may cut. -->
+<!-- Feather Launcher's quill, the same one as in the logo, white and centered in the 108dp adaptive
+     icon. Its farthest point is 31dp from the center, inside the 66dp circle any launcher may cut. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <group
-        android:translateX="54"
-        android:translateY="54"
-        android:scaleX="2.5"
-        android:scaleY="2.5">
-        <group
-            android:translateX="-11.9"
-            android:translateY="-12">
-            <path
-                android:fillColor="#FFFFFFFF"
-                android:pathData="M19.262 2.435a1.01 1.01 0 0 1 .944.454c.94 1.412.768 3.478-.285 4.795l-.002-.001c-.264.342-.647.657-1.012.919-.439.316-.962.636-1.499.933-.443.246-.91.484-1.363.699.916.043 1.972.018 3.039-.137q-.06.151-.125.304c-.552 1.263-1.328 2.54-2.424 3.635-2.050 2.050-4.740 2.992-6.843 3.431-1.175.246-2.199.34-2.882.377l-.102.831c-.11.927-.17 1.898-.208 2.325-.047.54-.448 1-1 1a1 1 0 0 1-1-1c0-.571.117-1.669.222-2.56.204-1.731.445-3.426.986-5.09.625-1.92 1.750-4.379 3.757-6.385 3.933-3.933 9.649-4.515 9.797-4.53" />
-        </group>
-    </group>
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M73.01,30.58 C74.30,37.44 73.09,43.48 69.21,48.56 L59.67,50.45 L66.69,52.48 C60.64,59.99 52.25,64.50 44.13,66.67 L36.17,76.16 Q33.70,77.42 34.51,74.77 L42.47,65.28 C41.25,58.48 41.23,53.46 42.70,50.33 L46.41,55.24 L45.34,45.35 C53.00,35.61 62.71,30.92 73.01,30.58 Z M66.83,36.94 L67.81,37.77 L45.13,64.94 L44.00,64.00 Z" />
 </vector>

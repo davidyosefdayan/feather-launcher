@@ -1,4 +1,9 @@
-# Feather Launcher
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/logo-dark.svg">
+    <img src="docs/brand/logo.svg" width="360" alt="Feather Launcher">
+  </picture>
+</h1>
 
 A light, fast and beautiful Android home screen. It's a pleasure to use on any phone, and it's especially good on phones with a hardware number keypad (T9), where most launchers fall apart.
 
