@@ -1,0 +1,20 @@
+# Receives Send feedback from Feather's Settings and files it as an issue in a private repo.
+# Deploy: npx wrangler deploy. The GitHub token is a secret: npx wrangler secret put GITHUB_TOKEN
+# (a fine-grained token with Issues: read and write on the feedback repo only).
+name = "feather-feedback"
+main = "worker.js"
+compatibility_date = "2026-11-01"
+workers_dev = true
+
+[vars]
+REPO = "davidyosefdayan/feather-feedback"
+
+# Counts messages exactly (Cloudflare's rate limit binding lets bursts through), so a script
+# can't flood the repo: a few an hour from one address, and a cap on all of them each day.
+[[durable_objects.bindings]]
+name = "LIMITS"
+class_name = "Limits"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Limits"]
