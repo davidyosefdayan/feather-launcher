@@ -328,6 +328,7 @@ class HomeActivity : Activity(), HomeScreen.Host {
         NotificationBadges.onChange = badgesChanged
         Updates.get(this).checkIfDue()
         offerSetup()
+        showWhatsNew()
     }
 
     /** Notifications come and go while the home screen shows; a burst redraws once. */
@@ -339,6 +340,21 @@ class HomeActivity : Activity(), HomeScreen.Host {
         home.removeCallbacks(redrawBadges)
         home.postDelayed(redrawBadges, 150)
         Unit
+    }
+
+    /** Once, the first time a new version opens after an update: it worked, and what's new. */
+    private fun showWhatsNew() {
+        if (!prefs.onboarded) return
+        val release = Updates.get(this).takeWhatsNew() ?: return
+        // Once the home screen has its size, which a sheet needs: just after an update it's starting afresh.
+        fun show(tries: Int) {
+            if (home.height == 0 || overlays.isShowing) {
+                if (tries > 0) home.postDelayed({ show(tries - 1) }, 150)
+                return
+            }
+            UpdateViews.showWhatsNew(this, palette, overlays, release)
+        }
+        home.post { show(20) }
     }
 
     /** The first time: the welcome. Permissions are asked for later, where they're needed. */
@@ -1523,7 +1539,7 @@ class HomeActivity : Activity(), HomeScreen.Host {
     private fun appListMenu(anchor: View) = overlays.showMenu(null, listOf(
         MenuItem("Add category", R.drawable.ic_add) { newCategory(null) },
         MenuItem("Hidden apps", R.drawable.ic_visibility_off) { openHiddenApps() },
-        MenuItem("Settings", R.drawable.ic_settings) { startActivity(Intent(this, SettingsActivity::class.java)) },
+        MenuItem("Settings", R.drawable.ic_settings, badge = Updates.get(this).available != null) { startActivity(Intent(this, SettingsActivity::class.java)) },
     ), rectOf(anchor))
 
     private fun categoryMenu(c: Categories.Item, tab: View) {
@@ -2164,7 +2180,7 @@ class HomeActivity : Activity(), HomeScreen.Host {
         MenuItem("Add widget", R.drawable.ic_widgets) { widgets.pick() },
         MenuItem("Pages", R.drawable.ic_grid) { PagesScreen(this, home, homeScreen, overlays) { palette }.open() },
         MenuItem("Wallpaper", R.drawable.ic_wallpaper) { startActivity(Intent(this, WallpaperActivity::class.java)) },
-        MenuItem("Settings", R.drawable.ic_settings) { startActivity(Intent(this, SettingsActivity::class.java)) },
+        MenuItem("Settings", R.drawable.ic_settings, badge = Updates.get(this).available != null) { startActivity(Intent(this, SettingsActivity::class.java)) },
     )
 
     private fun appMenu(entry: AppEntry, row: View) {

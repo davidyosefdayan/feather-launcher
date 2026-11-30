@@ -56,11 +56,12 @@ object SettingsIndex {
         Page.NOTIFICATIONS, Page.FILTER, Page.NOTIFICATION_HISTORY -> R.drawable.ic_notification
         Page.HIDDEN -> R.drawable.ic_visibility_off
         Page.FEEDBACK -> R.drawable.ic_message
+        Page.PERMISSIONS -> R.drawable.ic_lock
         Page.MAIN, Page.FIND -> when (id) {
-            "default_home" -> R.drawable.ic_home
             "backup" -> R.drawable.ic_history
             "updates", "beta" -> R.drawable.ic_arrow_downward
             "phone_settings" -> R.drawable.ic_settings
+            "setup" -> R.drawable.ic_refresh
             else -> R.drawable.ic_settings
         }
     }
@@ -81,11 +82,30 @@ object SettingsIndex {
         page("notifications", Page.NOTIFICATIONS, "alerts filters"),
         page("hidden", Page.HIDDEN, "hide private secret"),
         page("feedback", Page.FEEDBACK, "report problem bug suggestion contact help"),
-        Entry("default_home", "Default home app", Page.MAIN, extra = "launcher home screen"),
         Entry("backup", "Backup and restore", Page.MAIN, extra = "save export import transfer new phone"),
         Entry("updates", "Updates", Page.MAIN, extra = "update new version check upgrade"),
         Entry("beta", "Get beta updates", Page.MAIN, extra = "test builds", anchors = listOf("Updates")),
         Entry("phone_settings", "Phone settings", Page.MAIN, extra = "android system"),
+        Entry("setup", "Run setup again", Page.MAIN, extra = "welcome onboarding start first run tutorial"),
+
+        // Permissions: what Feather is allowed to do, each row named as it shows.
+        page("permissions", Page.PERMISSIONS, "access allow allowed permission privacy"),
+        Entry("permission_home", "Default home app", Page.PERMISSIONS, extra = "launcher home screen set access permission",
+            anchors = listOf("Default home app", "Set Feather Launcher as your home app")),
+        Entry("permission_accessibility", "Accessibility", Page.PERMISSIONS, extra = "access allow permission accessibility service keys limits"),
+        Entry("permission_notification_access", "Notification access", Page.PERMISSIONS, extra = "access allow permission notification listener badges"),
+        Entry("permission_contacts", "Contacts", Page.PERMISSIONS, extra = "access allow permission people"),
+        Entry("permission_call_history", "Call history", Page.PERMISSIONS, extra = "access allow permission calls log recent"),
+        Entry("permission_phone_calls", "Phone calls", Page.PERMISSIONS, extra = "access allow permission call dial"),
+        *listOfNotNull(
+            // Android 13 and newer ask before an app shows notifications.
+            Entry("permission_notifications", "Notifications", Page.PERMISSIONS, extra = "access allow permission alerts update notifications")
+                .takeIf { android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU },
+        ).toTypedArray(),
+        Entry("permission_calendar", "Calendar", Page.PERMISSIONS, extra = "access allow permission events"),
+        Entry("permission_location", "Location", Page.PERMISSIONS, extra = "access allow permission weather place gps"),
+        Entry("permission_media", "Photos and media", Page.PERMISSIONS, extra = "access allow permission pictures videos music storage files"),
+        Entry("permission_install", "Install updates", Page.PERMISSIONS, extra = "access allow permission unknown apps sources install"),
 
         // Appearance.
         Entry("theme", "Theme", Page.APPEARANCE, extra = "dark mode light night black white"),

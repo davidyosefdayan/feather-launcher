@@ -19,6 +19,13 @@ val commits = providers.exec {
 }.standardOutput.asText.get().trim().toIntOrNull() ?: 1
 val beta = providers.gradleProperty("beta").isPresent
 
+// For trying the whole update on an emulator without GitHub: -PupdateFeed=http://10.0.2.2:8000
+// reads releases from that address (see the README), and -PtestVersion=1.7.1 -PtestCode=150 make a
+// build that's older or newer than another. Never used for a build that's shared.
+val updateFeed = providers.gradleProperty("updateFeed").orNull.orEmpty()
+val testVersion = providers.gradleProperty("testVersion").orNull
+val testCode = providers.gradleProperty("testCode").orNull?.toIntOrNull()
+
 android {
     namespace = "app.featherlauncher"
     compileSdk = 37
@@ -29,9 +36,17 @@ android {
         targetSdk = 37
         // Raise for every release; the updater compares it with the release's tag (v1.1).
         val release = "1.7"
-        versionCode = commits
-        versionName = if (beta) "$release beta $commits" else release
+        versionCode = testCode ?: commits
+        versionName = testVersion ?: if (beta) "$release beta $commits" else release
+        buildConfigField("String", "UPDATE_FEED", "\"$updateFeed\"")
     }
+
+    buildFeatures {
+        buildConfig = true
+    }
+
+    // A test feed on this computer is plain http, which only that build allows.
+    if (updateFeed.isNotEmpty()) sourceSets.getByName("release").res.srcDir("src/updateFeed/res")
 
     signingConfigs {
         // Feather Dev's key is public on purpose, so anyone's Dev build updates anyone else's.
