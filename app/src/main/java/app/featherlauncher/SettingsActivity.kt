@@ -37,7 +37,7 @@ class SettingsActivity : Activity() {
     enum class Page(val title: String) {
         MAIN("Settings"), APPEARANCE("Appearance"), HOME("Home screen"), GRID("App grid"), APP_LIST("App list"), CALENDAR("Calendar and times"), KEYS("Gestures and keys"), SEARCH("Search"),
         LIMITS("App limits"), LIMIT("App limit"), NOTIFICATIONS("Notifications"), HIDDEN("Hidden apps"), SHORTCUT("Shortcut"),
-        FILTER("Filter"), NOTIFICATION_HISTORY("Hidden notifications"), KEYBOARD("Keyboard"), WORDS("Your words"),
+        FILTER("Filter"), NOTIFICATION_HISTORY("Hidden notifications"), KEYBOARD("Keyboard"), WORDS("Your words"), FEEDBACK("Send feedback"),
     }
 
     /** The notification filter open in its editor, and whether it's a new one. */
@@ -45,6 +45,12 @@ class SettingsActivity : Activity() {
     internal var filterIsNew = false
     /** The filter as it was when its editor opened, to tell whether leaving would lose changes. */
     internal var filterOriginal: NotificationFilter? = null
+
+    /** What's typed on Send feedback, kept while the page is drawn again and until it's sent or discarded. */
+    internal var feedbackDraft = ""
+    /** Puts the cursor in the message box when Send feedback opens, not each time it's drawn again. */
+    internal var feedbackFocus = false
+    internal val feedbackOpen get() = current == Page.FEEDBACK
 
     /** The app limit open on its page. */
     internal var limitId: Long? = null
@@ -225,6 +231,7 @@ class SettingsActivity : Activity() {
             Page.LIMIT -> LimitSettings(this).buildLimit(p)
             Page.KEYBOARD -> KeyboardPage(this).build(p)
             Page.WORDS -> KeyboardPage(this).buildWords(p)
+            Page.FEEDBACK -> FeedbackSettings(this).build(p)
         }
         // Back where it was before the first frame shows, so the rebuilt page doesn't flash at the top.
         scroll.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
@@ -240,9 +247,11 @@ class SettingsActivity : Activity() {
     private lateinit var topBar: LinearLayout
 
     /** Puts the page's main action at the top right, as on every screen. */
-    internal fun barAction(text: String, onClick: () -> Unit) {
-        topBar.addView(Components.actionButton(this, palette, text, onClick = onClick),
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)))
+    internal fun barAction(text: String, onClick: () -> Unit) =
+        barAction(Components.actionButton(this, palette, text, onClick = onClick))
+
+    internal fun barAction(button: View) {
+        topBar.addView(button, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)))
     }
 
     /** The page's top bar: Back, the title, and on App grid the Apply button. */
@@ -303,6 +312,15 @@ class SettingsActivity : Activity() {
                 open(Page.NOTIFICATIONS)
             }
             Page.LIMIT -> open(Page.LIMITS)
+            // Leaving with a message typed asks first, as editors do.
+            Page.FEEDBACK -> {
+                val leave = {
+                    feedbackDraft = ""
+                    open(Page.MAIN)
+                }
+                if (feedbackDraft.isNotBlank()) confirm("Discard feedback?", "Your message won't be sent.", "Discard", "Keep editing", leave)
+                else leave()
+            }
             Page.GRID -> {
                 gridPick = null
                 open(Page.HOME)
@@ -695,6 +713,10 @@ class SettingsActivity : Activity() {
             },
             Components.row(this, p, R.drawable.ic_settings, "Phone settings", chevron = true, inset = Ui.SPACE_L) {
                 startSafely(Intent(Settings.ACTION_SETTINGS))
+            },
+            Components.row(this, p, R.drawable.ic_message, "Send feedback", chevron = true, inset = Ui.SPACE_L) {
+                feedbackFocus = true
+                open(Page.FEEDBACK)
             },
         )))
     }
