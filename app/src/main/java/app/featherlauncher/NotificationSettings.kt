@@ -165,9 +165,11 @@ class NotificationSettings(private val s: SettingsActivity) {
                     background = Ui.pressable(s, Ui.RADIUS_PILL)
                     isFocusable = true
                     setOnClickListener {
-                        store.remove(f.id)
-                        s.filterDraft = null
-                        s.open(SettingsActivity.Page.NOTIFICATIONS)
+                        s.confirm("Delete filter?", "The notifications it hides will show again.", "Delete", "Cancel") {
+                            store.remove(f.id)
+                            s.filterDraft = null
+                            s.open(SettingsActivity.Page.NOTIFICATIONS)
+                        }
                     }
                 }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, s.dp(48)).apply { topMargin = s.dp(Ui.SPACE_S) })
             }
@@ -233,8 +235,10 @@ class NotificationSettings(private val s: SettingsActivity) {
                 background = Ui.pressable(s, Ui.RADIUS_PILL)
                 isFocusable = true
                 setOnClickListener {
-                    store.clearHistory()
-                    s.build()
+                    s.confirm("Clear history?", "The hidden notifications listed here will be deleted.", "Clear", "Cancel") {
+                        store.clearHistory()
+                        s.build()
+                    }
                 }
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, s.dp(48)))
         })
