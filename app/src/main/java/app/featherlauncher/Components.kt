@@ -510,6 +510,16 @@ object Components {
         setPadding(dp(ctx, 2 * Ui.SPACE_L), dp(ctx, Ui.SPACE_S), dp(ctx, 2 * Ui.SPACE_L), 0)
     }
 
+    /** Feather Launcher's logo (the quill writing the name), heightDp tall, in the colors for light or dark. */
+    fun logo(ctx: Context, p: Palette, heightDp: Int): ImageView = ImageView(ctx).apply {
+        val d = ctx.getDrawable(if (p.dark) R.drawable.feather_logo_dark else R.drawable.feather_logo)!!
+        setImageDrawable(d)
+        scaleType = ImageView.ScaleType.FIT_CENTER
+        contentDescription = ctx.getString(R.string.app_name)
+        val h = dp(ctx, heightDp)
+        layoutParams = LinearLayout.LayoutParams(h * d.intrinsicWidth / d.intrinsicHeight, h)
+    }
+
     fun dot(ctx: Context, color: Int): View = View(ctx).apply {
         background = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
