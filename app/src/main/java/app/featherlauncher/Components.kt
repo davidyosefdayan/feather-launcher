@@ -511,13 +511,8 @@ object Components {
     }
 
     /** Feather Launcher's logo (the quill writing the name), heightDp tall, in the colors for light or dark. */
-    fun logo(ctx: Context, p: Palette, heightDp: Int): ImageView = ImageView(ctx).apply {
-        val d = ctx.getDrawable(if (p.dark) R.drawable.feather_logo_dark else R.drawable.feather_logo)!!
-        setImageDrawable(d)
-        scaleType = ImageView.ScaleType.FIT_CENTER
-        contentDescription = ctx.getString(R.string.app_name)
-        val h = dp(ctx, heightDp)
-        layoutParams = LinearLayout.LayoutParams(h * d.intrinsicWidth / d.intrinsicHeight, h)
+    fun logo(ctx: Context, p: Palette, heightDp: Int) = FeatherLogoView(ctx, p.dark, heightDp).apply {
+        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
     }
 
     fun dot(ctx: Context, color: Int): View = View(ctx).apply {

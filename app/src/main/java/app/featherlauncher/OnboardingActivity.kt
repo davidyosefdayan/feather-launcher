@@ -33,6 +33,9 @@ class OnboardingActivity : Activity() {
     private lateinit var root: FrameLayout
     private var insets = Rect()
     private var step = 0
+    /** The welcome logo drawing itself in (kept so a page rebuilt meanwhile carries on), and whether it's done. */
+    private var intro: FeatherLogoView? = null
+    private var introDone = false
 
     private val steps: List<() -> View> = listOf(::welcome, ::homeScreen, ::arrange, ::getAround, ::done)
 
@@ -41,6 +44,7 @@ class OnboardingActivity : Activity() {
         @Suppress("DEPRECATION")
         window.setDecorFitsSystemWindows(false)
         prefs = Prefs(this)
+        introDone = savedInstanceState?.getBoolean(INTRO_DONE) ?: false
         palette = Palette.from(this, prefs.colorStyle, prefs.themeMode, prefs.accentColor)
         root = FrameLayout(this).apply { setBackgroundColor(palette.surface) }
         setContentView(root)
@@ -59,6 +63,16 @@ class OnboardingActivity : Activity() {
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) onBackInvokedDispatcher.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT) { back() }
         show(0, animate = false)
+    }
+
+    override fun onEnterAnimationComplete() {
+        super.onEnterAnimationComplete()
+        intro?.start()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(INTRO_DONE, introDone || intro?.isDrawingIn == true)
     }
 
     override fun onResume() {
@@ -114,12 +128,34 @@ class OnboardingActivity : Activity() {
 
     // region Pages
 
-    private fun welcome() = page(
-        art = FrameLayout(this).apply { Components.logo(context, palette, 58).let { addView(it, FrameLayout.LayoutParams(it.layoutParams)) } },
-        title = "",
-        body = "A light, fast home screen that keeps your phone calm and simple.",
-        primary = "Get started" to ::next,
-    )
+    /**
+     * The logo draws itself in, then the line and the button fade in. Only the first time: going
+     * back to this page shows it still. "Get started" (or OK on a keypad) before then skips to the end.
+     */
+    private fun welcome(): View {
+        val logo = Components.logo(this, palette, 58)
+        val page = page(
+            art = logo,
+            title = "",
+            body = "A light, fast home screen that keeps your phone calm and simple.",
+            primary = "Get started" to { if (logo.isDrawingIn) logo.finish() else next() },
+        ) as ViewGroup
+        if (!introDone) {
+            // the quill comes in from beyond the logo's edges
+            page.clipChildren = false
+            val rest = (0 until page.childCount).map(page::getChildAt).filter { it !== logo }
+            rest.forEach { it.alpha = 0f }
+            logo.drawIn(intro?.startedAt ?: -1L) {
+                introDone = true
+                rest.forEach { v ->
+                    v.translationY = dp(8f)
+                    v.animate().alpha(1f).translationY(0f).setDuration(420).setInterpolator(DecelerateInterpolator(2f)).start()
+                }
+            }
+            intro = logo
+        }
+        return page
+    }
 
     private fun homeScreen() = page(
         art = symbol(R.drawable.ic_home),
@@ -399,6 +435,7 @@ class OnboardingActivity : Activity() {
 
     companion object {
         private const val PRIMARY = "primary"
+        private const val INTRO_DONE = "introDone"
 
         /** Opens the welcome the first time the launcher runs. */
         fun showIfNeeded(context: Context): Boolean {
