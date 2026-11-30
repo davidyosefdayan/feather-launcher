@@ -285,7 +285,8 @@ class OnboardingActivity : Activity() {
         val inside = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             clipToPadding = false
-            setPadding(dp(Ui.SPACE_M), dp(Ui.SPACE_L), dp(Ui.SPACE_M), dp(Ui.SPACE_M))
+            // All apps runs on past the box's bottom edge, as the real list runs off the screen.
+            setPadding(dp(Ui.SPACE_M), dp(Ui.SPACE_L), dp(Ui.SPACE_M), if (categories) dp(Ui.SPACE_M) else 0)
             addView(TextView(context).apply {
                 text = if (categories) first?.name ?: "Apps" else "All apps"
                 style(TextStyle.Title, palette.onWall)
@@ -397,7 +398,7 @@ class OnboardingActivity : Activity() {
     private fun permissionsPage(): View {
         val items = Setup.items - Setup.HOME
         val rows = items.map { if (it.done(this)) Setup.allowedRow(this, palette, it) else Setup.row(this, palette, it) }
-        val askable = items.any { !it.done(this) && it.permissions.isNotEmpty() }
+        val askable = Setup.askable(this, items).isNotEmpty()
         return setupPage("Permissions", "To get the most out of Feather Launcher, allow these permissions.", group(rows),
             primary = if (askable) "Allow all" to { Setup.askAll(this, items) } else "Continue" to ::next,
             secondary = if (askable) "Not now" to ::next else null,

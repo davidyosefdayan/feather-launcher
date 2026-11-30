@@ -129,10 +129,16 @@ object Setup {
      * Asks for every one of [items] Android asks about itself, in one go (its questions come one
      * after another). Ones Android has stopped asking about are left to their own Turn on button.
      */
+    /** The items whose permissions Android can still ask for: not on yet, and not turned down for good. */
+    fun askable(a: Activity, items: List<Item>): List<Item> {
+        val asked = a.getSharedPreferences("launcher", Context.MODE_PRIVATE)
+        return items.filter { !it.done(a) && it.permissions.isNotEmpty() }
+            .filterNot { asked.getBoolean("asked_${it.permissions.first()}", false) && !a.shouldShowRequestPermissionRationale(it.permissions.first()) }
+    }
+
     fun askAll(a: Activity, items: List<Item>) {
         val asked = a.getSharedPreferences("launcher", Context.MODE_PRIVATE)
-        val names = items.filter { !it.done(a) && it.permissions.isNotEmpty() }
-            .filterNot { asked.getBoolean("asked_${it.permissions.first()}", false) && !a.shouldShowRequestPermissionRationale(it.permissions.first()) }
+        val names = askable(a, items)
             .onEach { asked.edit().putBoolean("asked_${it.permissions.first()}", true).apply() }
             .flatMap { it.permissions.toList() }
         if (names.isNotEmpty()) a.requestPermissions(names.toTypedArray(), 0)

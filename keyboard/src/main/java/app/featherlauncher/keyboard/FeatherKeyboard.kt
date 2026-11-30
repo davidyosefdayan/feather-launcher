@@ -623,7 +623,15 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
             }
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> if (!composer.isEmpty || tapKey != -1) {
                 finishTap()
-                finishWord()
+                val isWord = !composer.isEmpty && !composer.isSymbols
+                val word = finishWord()
+                // A word chosen with OK gets its space, as one chosen from the bar does.
+                if (isWord && word != null) {
+                    currentInputConnection?.commitText(" ", 1)
+                    autoSpace = true
+                    nextWords = if (learning) composer.predictor.next(word, 6) else emptyList()
+                    showBar()
+                }
                 updateShift()
                 used += keyCode
                 return true
