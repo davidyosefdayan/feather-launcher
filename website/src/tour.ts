@@ -22,10 +22,10 @@ const tap = (key: string, frame?: number): Beat[] => [{ keys: [key], seconds: 0.
 // A held key: the screen changes when the hold has lasted long enough.
 const hold = (key: string, frame: number, after: number): Beat[] => [{ keys: [key], seconds: 0.85 }, rest(after, frame)];
 
-// Two ways the tour frames the phone, on the right of the screen: close on the screen and the first
-// rows of keys (the rest runs off the bottom), or the whole phone.
-const near: View = { zoom: 1.6, cx: 0.7, cy: 0.645 };
-const whole: View = { zoom: 1.34, cx: 0.7, cy: 0.545 };
+// Through the tour the whole phone stands on the right of the screen. This is its size on a
+// 900px-high window; the page fits it to the window's real height (see standView in
+// scripts/tour.ts and .step in global.css, which must agree).
+const stand: View = { zoom: 1.34, cx: 0.7, cy: 0.545 };
 
 // The hero: the phone lies back under the headline and runs off the bottom of the screen.
 export const hero: Scene = {
@@ -35,35 +35,35 @@ export const hero: Scene = {
 
 export const steps: Step[] = [
   {
-    id: "search", frames: ["home-light", "search-5", "search-53"], pose: { rx: -0.03, ry: -0.2, rz: 0.01 }, view: near, tint: "#5aa9e6",
+    id: "search", frames: ["home-light", "search-5", "search-53"], pose: { rx: -0.03, ry: -0.2, rz: 0.01 }, view: stand, tint: "#5aa9e6",
     beats: [rest(1.5, 0), ...tap("5", 1), ...tap("3", 2), rest(3.2)],
     still: { shot: "search-53", held: ["3"] },
     name: "Smart Search", title: "Search contacts and apps with T9",
     text: "Type a name on the number keys. Smart Search finds contacts, apps, settings and files, and you can call or text a contact from the results. Type a phone number to call it.",
   },
   {
-    id: "keyboard", frames: ["kb-touch", "kb-1", "kb-2", "kb-3", "kb-4", "kb-5"], pose: { rx: -0.03, ry: 0.16, rz: -0.01 }, view: whole, tint: "#a9b8ff",
+    id: "keyboard", frames: ["kb-touch", "kb-1", "kb-2", "kb-3", "kb-4", "kb-5"], pose: { rx: -0.03, ry: 0.16, rz: -0.01 }, view: stand, tint: "#a9b8ff",
     beats: [rest(2, 0), ...tap("8", 1), ...tap("4", 2), ...tap("3", 3), ...tap("7", 4), ...tap("3", 5), rest(3)],
     still: { shot: "kb-5", held: ["3"] },
     name: "Feather Keyboard", title: "T9 and touch typing in one keyboard",
     text: "Type on the screen or on the number keys. Both type into the same word, with the same suggestions. Feather Keyboard has English, Hebrew and Yiddish.",
   },
   {
-    id: "shortcuts", frames: ["home-light", "sc-call", "sc-app"], pose: { rx: -0.03, ry: -0.18, rz: 0.01 }, view: near, tint: "#c9b1f5",
+    id: "shortcuts", frames: ["home-light", "sc-call", "sc-app"], pose: { rx: -0.03, ry: -0.18, rz: 0.01 }, view: stand, tint: "#c9b1f5",
     beats: [rest(1.2, 0), ...hold("3", 1, 2.6), rest(1.2, 0), ...hold("2", 2, 2.6)],
     still: { shot: "shortcuts", held: [] },
     name: "Key shortcuts", title: "Open apps with the number keys",
     text: "Hold a number key to open an app or call a contact. You can add a shortcut to any key, for a press, a hold, a double press or two keys together.",
   },
   {
-    id: "keypad", frames: ["dpad-1", "dpad-2", "dpad-3", "dpad-4", "dpad-menu"], pose: { rx: -0.03, ry: 0.14, rz: -0.01 }, view: near, tint: "#5cc3e4",
+    id: "keypad", frames: ["dpad-1", "dpad-2", "dpad-3", "dpad-4", "dpad-menu"], pose: { rx: -0.03, ry: 0.14, rz: -0.01 }, view: stand, tint: "#5cc3e4",
     beats: [rest(1.3, 0), ...tap("right", 1), ...tap("right", 2), ...tap("down", 3), rest(0.3), ...hold("ok", 4, 2.8)],
     still: { shot: "dpad-4", held: ["ok"] },
     name: "Keypad", title: "Full D-pad navigation",
     text: "Every screen works with the arrow keys and OK. Hold OK on an app for more options. The touchscreen works too.",
   },
   {
-    id: "zmanim", frames: ["home-light", "widgets"], pose: { rx: -0.03, ry: -0.16, rz: 0 }, view: whole, tint: "#f4c08a",
+    id: "zmanim", frames: ["home-light", "widgets"], pose: { rx: -0.03, ry: -0.16, rz: 0 }, view: stand, tint: "#f4c08a",
     beats: [rest(2.4, 0), ...hold("right", 1, 3.6), ...hold("left", 0, 0.2)],
     still: { shot: "widgets", held: [] },
     name: "Zmanim and weather", title: "Zmanim and weather built in",

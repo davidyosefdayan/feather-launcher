@@ -23,7 +23,7 @@ const shots = [...new Set(scenes.flatMap((s) => s.frames))];
 const screens = await Promise.all(shots.map(async (shot) => (await getImage({ src: keypad[shot], width: 480, format: "webp", quality: 90 })).src));
 const heroTint = "#8fcdf0";
 const tour = JSON.stringify(scenes.map((s) => ({
-  pose: s.pose, view: s.view, tint: "tint" in s ? s.tint : heroTint,
+  pose: s.pose, view: s.view,
   screen: shots.indexOf(s.frames[0]),
   presses: s.beats.map((b) => ({ keys: b.keys, seconds: b.seconds, ...(b.frame === undefined ? {} : { screen: shots.indexOf(s.frames[b.frame]) }) })),
 })));
@@ -31,11 +31,20 @@ const tour = JSON.stringify(scenes.map((s) => ({
 // The logo's handwritten line, for under a few words.
 const line = "M8,24 C130,36 270,36 390,26 C440,22 478,8 506,12 C530,16 520,32 538,31 C560,30 574,18 594,19";
 
-// Short facts for people who set phones up.
+// The rest of what Feather does, as short facts.
 const more = [
   ["A shortcut on any key", "Press, hold, double press or two keys together. Shortcuts work in all apps, on the home screen or in one app."],
+  ["Shortcut actions", "Open an app, call a contact, turn the flashlight on or off, or switch keyboards."],
+  ["Move icons with the arrows", "Move icons, widgets and categories with the arrow keys."],
+  ["Swipe typing", "On the touch keyboard, swipe across the letters to type a word."],
+  ["Emoji and voice typing", "Search emoji, get emoji suggested next to words, and type by voice."],
+  ["A keyboard that learns", "Feather Keyboard learns the words you type and suggests your contacts' names."],
+  ["Hebrew final letters", "Feather Keyboard puts in Hebrew final letters for you."],
   ["Hidden apps", "Hide apps on their own page, with a PIN if you want one."],
-  ["Notification badges", "An app's icon shows how many notifications it has."],
+  ["Notification badges", "An app's icon shows how many notifications it has, and a dot marks apps you haven't opened yet."],
+  ["Limits that are hard to change", "Changing an app limit can need a wait, a PIN or a restart."],
+  ["Hidden notification history", "See the notifications your filters hid."],
+  ["Colors from your wallpaper", "The home screen and widgets take their colors from your wallpaper."],
   ["Backup and restore", "Save your setup to a file and restore it on another phone."],
   ["Setup over adb", "Load categories, hidden apps, shortcuts and filters from a JSON file to set up many phones the same way."],
   ["Open source", "Plain Kotlin with no third-party libraries. The code is on GitHub."],
@@ -91,8 +100,9 @@ const description = "Feather is a home screen for Android phones with a keypad. 
          the page scrolls; everywhere else each part shows its own still picture of the phone. -->
     <div class="show" data-screens={JSON.stringify(screens)} data-tour={tour}>
       <div class="stage">
-        <div class="aura" aria-hidden="true"></div>
+        <div class="wash" aria-hidden="true">{scenes.map((s) => <div style={`--tint:${"tint" in s ? s.tint : heroTint}`}></div>)}</div>
         <canvas class="gl" aria-hidden="true"></canvas>
+        <div class="words"></div>
         <nav class="rail" aria-label="Features">
           {steps.map((s) => <a href={`#${s.id}`}><span>{s.name}</span></a>)}
         </nav>

@@ -1,17 +1,25 @@
 // The hero and the tour on wide screens: one 3D phone stays on the stage while the page scrolls.
-// It turns and comes closer from one part to the next, shows that part's screen and presses its
-// keys, and the words for each part wait at the left while their part is on. Small screens, keypad
-// browsers, browsers without WebGL and people who ask for less motion keep the still pictures
-// that are already on the page, and never download three.js.
+// It stands up and moves to the right after the hero, then for each step it turns a little, shows
+// that step's screens and presses its keys. The words for each step are on the stage too, so they
+// hold still while their step is on. Small screens, keypad browsers, browsers without WebGL and
+// people who ask for less motion keep the still pictures that are already on the page, and never
+// download three.js.
 
 import type { Pose, Presses, View } from "./phone3d";
 
-type Scene = { pose: Pose; view: View; presses: Presses; tint: string; screen: number };
+type Scene = { pose: Pose; view: View; presses: Presses; screen: number };
 
 const clamp = (x: number, a = 0, b = 1) => Math.min(b, Math.max(a, x));
 const smooth = (a: number, b: number, x: number) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
-const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+
+// How the phone stands through the tour: as tall as the window allows under the header, on the
+// right. `.step .still` in global.css places the still pictures with the same sums.
+const HEADER = 92, PHONE_MM = 127.5, VIEW_MM = 200;
+function standView(): View {
+  const room = 0.97 * innerHeight - HEADER;
+  return { zoom: (room / innerHeight) * (VIEW_MM / PHONE_MM), cx: 0.7, cy: (HEADER + room / 2) / innerHeight };
+}
 
 function webgl() {
   try { return !!document.createElement("canvas").getContext("webgl2"); } catch { return false; }
@@ -25,10 +33,11 @@ export async function startTour() {
   if (!show || !canvas || !wide.matches || matchMedia("(prefers-reduced-motion: reduce)").matches || !webgl()) return;
 
   const scenes: Scene[] = JSON.parse(show.dataset.tour!);
-  const tints = scenes.map((s) => rgb(s.tint));
   const acts = [...show.querySelectorAll<HTMLElement>(".act")];
-  const copies = acts.map((a) => a.querySelector<HTMLElement>(".hero-copy, .copy")!);
-  const stage = show.querySelector<HTMLElement>(".stage")!;
+  const hero = acts[0].querySelector<HTMLElement>(".hero-copy")!;
+  const copies = acts.slice(1).map((act) => act.querySelector<HTMLElement>(".copy")!);
+  const words = show.querySelector<HTMLElement>(".words")!;
+  const washes = [...show.querySelectorAll<HTMLElement>(".wash > div")];
   const rail = show.querySelector<HTMLElement>(".rail");
   const marks = rail ? [...rail.querySelectorAll("a")] : [];
   const last = scenes.length - 1;
@@ -37,6 +46,19 @@ export async function startTour() {
   const phone = await createPhone(canvas, JSON.parse(show.dataset.screens!));
   await phone.ready();
 
+  let stand = standView();
+  const view = (i: number) => (i === 0 ? scenes[0].view : stand);
+  // Styles are only written when they change, so a still page costs nothing.
+  const written = new Map<HTMLElement, string>();
+  const write = (el: HTMLElement, opacity: number, shift?: number) => {
+    const key = `${opacity.toFixed(3)} ${shift?.toFixed(1)}`;
+    if (written.get(el) === key) return;
+    written.set(el, key);
+    el.style.opacity = opacity.toFixed(3);
+    el.style.visibility = opacity > 0.004 ? "visible" : "hidden";
+    if (shift !== undefined) el.style.setProperty("--shift", `${shift.toFixed(1)}px`);
+  };
+
   let current = -1;
   const place = () => {
     const height = acts[0].offsetHeight;
@@ -44,13 +66,10 @@ export async function startTour() {
 
     // The phone rests on each part and moves in the stretch between two parts.
     const i = Math.min(Math.floor(f), last - 1), t = smooth(0.16, 0.84, f - i);
-    const a = scenes[i], b = scenes[i + 1];
+    const a = scenes[i], b = scenes[i + 1], from = view(i), to = view(i + 1);
     phone.setPose({ rx: mix(a.pose.rx, b.pose.rx, t), ry: mix(a.pose.ry, b.pose.ry, t), rz: mix(a.pose.rz, b.pose.rz, t) });
-    const cx = mix(a.view.cx, b.view.cx, t), cy = mix(a.view.cy, b.view.cy, t);
-    phone.setView({ zoom: mix(a.view.zoom, b.view.zoom, t), cx, cy });
-    stage.style.setProperty("--cx", cx.toFixed(4));
-    stage.style.setProperty("--cy", cy.toFixed(4));
-    stage.style.setProperty("--rgb", tints[i].map((c, k) => Math.round(mix(c, tints[i + 1][k], t))).join(" "));
+    phone.setView({ zoom: mix(from.zoom, to.zoom, t), cx: mix(from.cx, to.cx, t), cy: mix(from.cy, to.cy, t) });
+    washes.forEach((wash, j) => write(wash, j === i ? 1 - t : j === i + 1 ? t : 0));
 
     const n = Math.round(f);
     phone.setPresses(Math.abs(f - n) < 0.22 ? scenes[n].presses : []);
@@ -61,15 +80,12 @@ export async function startTour() {
     }
     rail?.classList.toggle("on", f > 0.6);
 
-    // The hero's words leave with the page. Each step's words wait near the middle of the screen
-    // while their step is on, and move off as the next step's words come in.
+    // The hero's words leave with the page. Each step's words stay put while their step is on,
+    // then drift off and fade as the next step's words come up.
+    write(hero, 1 - smooth(0.03, 0.3, f));
     copies.forEach((copy, j) => {
-      const d = j - f, x = Math.abs(d);
-      const seen = j === 0 ? 1 - smooth(0.03, 0.3, f) : 1 - smooth(0.2, 0.47, x);
-      copy.style.opacity = seen.toFixed(3);
-      copy.style.visibility = seen > 0.004 ? "visible" : "hidden";
-      // Words that are out of sight stay where the page put them, so they never stretch the page.
-      if (j > 0) copy.style.setProperty("--shift", x < 1 ? `${((Math.sign(d) * 0.55 * x * x - d) * height).toFixed(1)}px` : "0px");
+      const d = j + 1 - f, x = Math.abs(d);
+      write(copy, 1 - smooth(0.2, 0.47, x), Math.sign(d) * 0.5 * Math.min(x, 1) ** 2 * height);
     });
   };
 
@@ -82,20 +98,39 @@ export async function startTour() {
     requestAnimationFrame(loop);
   };
   const start = () => { if (!running && live() && visible) { running = true; requestAnimationFrame(loop); } };
+  const fit = () => { stand = standView(); phone.resize(); };
   const setLive = () => {
-    show.classList.toggle("live", live());
-    if (live()) { phone.resize(); start(); return; }
-    copies.forEach((copy) => { copy.style.opacity = copy.style.visibility = ""; copy.style.removeProperty("--shift"); });
+    const on = live();
+    show.classList.toggle("live", on);
+    written.clear();
+    // On the stage the words don't move with the page. Off it, they go back into their steps.
+    copies.forEach((copy, j) => {
+      if (on) words.append(copy); else acts[j + 1].prepend(copy);
+      if (!on) { copy.style.opacity = copy.style.visibility = ""; copy.style.removeProperty("--shift"); }
+    });
+    if (!on) { hero.style.opacity = hero.style.visibility = ""; return; }
+    fit();
+    place();
+    start();
   };
 
   new IntersectionObserver(([entry]) => { visible = entry.isIntersecting; start(); }).observe(show);
-  addEventListener("resize", () => { if (live()) phone.resize(); });
+  addEventListener("resize", () => { if (live()) fit(); });
   wide.addEventListener("change", setLive);
 
-  // Let the still picture finish coming in before the live phone takes its place.
-  setTimeout(() => {
-    place();
-    phone.frame(performance.now());
+  // The live phone takes the still picture's place once that picture has finished coming in, or
+  // straight away if the page is already being scrolled.
+  let begun = false;
+  const begin = () => {
+    if (begun) return;
+    begun = true;
+    removeEventListener("scroll", begin);
     setLive();
-  }, Math.max(0, 1400 - performance.now()));
+    phone.frame(performance.now());
+  };
+  if (scrollY > 2) begin();
+  else {
+    addEventListener("scroll", begin, { passive: true, once: true });
+    setTimeout(begin, Math.max(0, 1250 - performance.now()));
+  }
 }

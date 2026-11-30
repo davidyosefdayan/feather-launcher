@@ -101,6 +101,21 @@ export async function createPhone(canvas: HTMLCanvasElement, screens: string[]) 
   bodyGeo.translate(0, 0, -DEPTH / 2);
   phone.add(new THREE.Mesh(bodyGeo, plastic));
 
+  // A soft shadow behind the phone. It is part of the picture, so the page needs no CSS shadow
+  // (a CSS shadow on a canvas this big is slow to draw on every frame).
+  const pad = 14, px = 4;
+  const sheet = document.createElement("canvas");
+  sheet.width = (W + 2 * pad) * px; sheet.height = (H + 2 * pad) * px;
+  const ink = sheet.getContext("2d")!;
+  ink.shadowColor = "rgb(6, 30, 42)"; ink.shadowBlur = 6 * px; ink.shadowOffsetX = sheet.width;
+  ink.beginPath(); ink.roundRect((pad + 2) * px - sheet.width, (pad + 2) * px, (W - 4) * px, (H - 4) * px, R * px); ink.fill();
+  const shade = new THREE.Mesh(
+    new THREE.PlaneGeometry(W + 2 * pad, H + 2 * pad),
+    new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(sheet), transparent: true, opacity: 0.34, depthWrite: false, toneMapped: false }),
+  );
+  shade.position.set(0, -4, -DEPTH / 2 - EDGE - 0.3);
+  phone.add(shade);
+
   // Power key on the right side.
   const side = new THREE.Mesh(tile(1.9, 9, 0.9, 1.2, 0.3), plastic);
   side.rotation.y = Math.PI / 2;
