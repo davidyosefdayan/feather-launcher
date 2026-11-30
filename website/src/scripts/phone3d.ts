@@ -7,7 +7,8 @@ import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment
 export type Pose = { rx: number; ry: number; rz: number };
 export type View = { zoom: number; cx: number; cy: number };
 /** Keys held for a time, one after the other, then again from the start. */
-export type Presses = { keys: string[]; seconds: number }[];
+// Keys pressed in turn, on a loop. A step that names a screen switches the phone to it as the step starts.
+export type Presses = { keys: string[]; seconds: number; screen?: number }[];
 
 /** How much of the scene the canvas height shows at zoom 1. The phone is 127.5 tall. */
 export const VIEW_MM = 200;
@@ -251,13 +252,15 @@ export async function createPhone(canvas: HTMLCanvasElement, screens: string[]) 
   });
 
   // State
-  let shown = 0, fade = 1, idle = true, presses: Presses = [], clock = 0;
+  let shown = 0, fade = 1, speed = 3.5, idle = true, presses: Presses = [], clock = 0;
   const pose: Pose = { rx: 0, ry: 0, rz: 0 };
   const view: View = { zoom: 1, cx: 0.5, cy: 0.5 };
   const lean = { x: 0, y: 0 };
 
-  function setScreen(i: number) {
+  /** Fades to another screenshot: slowly between parts of the page, quickly when a key press changes the screen. */
+  function setScreen(i: number, quick = false) {
     if (i === shown || !textures[i]) return;
+    speed = quick ? 16 : 3.5;
     under.map = textures[shown];
     over.map = textures[i];
     over.opacity = 0;
@@ -271,12 +274,11 @@ export async function createPhone(canvas: HTMLCanvasElement, screens: string[]) 
   const setView = (v: Partial<View>) => { Object.assign(view, v); };
   const setIdle = (on: boolean) => { idle = on; };
 
-  function held(): string[] {
+  function step(): Presses[number] | undefined {
     const total = presses.reduce((sum, p) => sum + p.seconds, 0);
-    if (!total) return [];
+    if (!total) return;
     let t = clock % total;
-    for (const p of presses) { if (t < p.seconds) return p.keys; t -= p.seconds; }
-    return [];
+    for (const p of presses) { if (t < p.seconds) return p; t -= p.seconds; }
   }
 
   function resize() {
@@ -312,12 +314,14 @@ export async function createPhone(canvas: HTMLCanvasElement, screens: string[]) 
   function frame(now: number) {
     const dt = Math.min((now - last) / 1000, 0.05); last = now;
     clock += dt;
+    const at = step();
+    if (at?.screen !== undefined) setScreen(at.screen, true);
     if (fade < 1) {
-      fade = Math.min(1, fade + dt * 3.5);
+      fade = Math.min(1, fade + dt * speed);
       over.opacity = fade;
       if (fade === 1) { under.map = textures[shown]; over.opacity = 0; }
     }
-    draw(held(), dt, now);
+    draw(at?.keys ?? [], dt, now);
   }
 
   /** One finished frame with these keys held down, for still pictures. */

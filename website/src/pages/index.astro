@@ -16,30 +16,44 @@ const qr = await QRCode.toString("https://featherlauncher.com/download", {
   type: "svg", margin: 0, errorCorrectionLevel: "M", color: { dark: "#0b2530", light: "#ffffff" },
 });
 
-// What the live 3D phone needs for the hero and each step.
+// What the live 3D phone needs for the hero and each step: every screenshot once, and for each
+// scene its first screenshot and its demo, with screenshots named by their place in that list.
 const scenes = [hero, ...steps];
-const screens = await Promise.all(scenes.map(async (s) => (await getImage({ src: keypad[s.shot], width: 480, format: "webp", quality: 90 })).src));
+const shots = [...new Set(scenes.flatMap((s) => s.frames))];
+const screens = await Promise.all(shots.map(async (shot) => (await getImage({ src: keypad[shot], width: 480, format: "webp", quality: 90 })).src));
 const heroTint = "#8fcdf0";
-const tour = JSON.stringify(scenes.map((s) => ({ pose: s.pose, view: s.view, presses: s.presses, tint: "tint" in s ? s.tint : heroTint })));
+const tour = JSON.stringify(scenes.map((s) => ({
+  pose: s.pose, view: s.view, tint: "tint" in s ? s.tint : heroTint,
+  screen: shots.indexOf(s.frames[0]),
+  presses: s.beats.map((b) => ({ keys: b.keys, seconds: b.seconds, ...(b.frame === undefined ? {} : { screen: shots.indexOf(s.frames[b.frame]) }) })),
+})));
 
 // The logo's handwritten line, for under a few words.
 const line = "M8,24 C130,36 270,36 390,26 C440,22 478,8 506,12 C530,16 520,32 538,31 C560,30 574,18 594,19";
+
+// Short facts for people who set phones up.
+const more = [
+  ["A shortcut on any key", "Press, hold, double press or two keys together. Shortcuts work in all apps, on the home screen or in one app."],
+  ["Hidden apps", "Hide apps on their own page, with a PIN if you want one."],
+  ["Notification badges", "An app's icon shows how many notifications it has."],
+  ["Backup and restore", "Save your setup to a file and restore it on another phone."],
+  ["Setup over adb", "Load categories, hidden apps, shortcuts and filters from a JSON file to set up many phones the same way."],
+  ["Open source", "Plain Kotlin with no third-party libraries. The code is on GitHub."],
+];
 
 // A still's size and place on wide screens, to sit exactly where the live phone does.
 const place = (s: { view: { zoom: number; cx: number; cy: number } }) =>
   `--zoom:${s.view.zoom};--cx:${s.view.cx};--cy:${s.view.cy}`;
 
 const credits = [
-  ["Stefanus Martanto Setyo Husodo", "https://unsplash.com/photos/74ytEYcOJDc"],
-  ["Julien Moreau", "https://unsplash.com/photos/688Fna1pwOQ"],
   ["Luca Zanon", "https://unsplash.com/photos/X0OoHrPvgXE"],
-  ["Kelly Sikkema", "https://unsplash.com/photos/X7dy114KWs4"],
-  ["Mark Asthoff", "https://unsplash.com/photos/Pk8t4cL2pkw"],
+  ["Julien Moreau", "https://unsplash.com/photos/688Fna1pwOQ"],
+  ["Stefanus Martanto Setyo Husodo", "https://unsplash.com/photos/74ytEYcOJDc"],
   ["Nitish Kadam", "https://unsplash.com/photos/L1B7G6XmG_8"],
   ["Griffin Keller", "https://unsplash.com/photos/-mNvCsNlsSE"],
   ["Elliott Engelmann", "https://unsplash.com/photos/DjlKxYFJlTc"],
 ];
-const description = "Feather is a fast, simple home screen for Android phones with a keypad. Smart Search with T9, a keyboard for T9 and touch typing, zmanim and the Hebrew date. Free and open source.";
+const description = "Feather is a home screen for Android phones with a keypad. Smart Search with T9, a keyboard for T9 and touch typing, key shortcuts, zmanim and the Hebrew date. Free and open source.";
 ---
 <!doctype html>
 <html lang="en">
@@ -64,7 +78,7 @@ const description = "Feather is a fast, simple home screen for Android phones wi
     <div class="bar">
       <a class="logo" href="/"><img src={logo.src} alt="Feather Launcher" width="200" height="43" /></a>
       <nav aria-label="Sections">
-        <a href="#home">Features</a>
+        <a href="#search">Features</a>
         <a href="#yours">Customize</a>
         <a href="#limits">App limits</a>
       </nav>
@@ -88,7 +102,7 @@ const description = "Feather is a fast, simple home screen for Android phones wi
         <section class="act hero" style={`${place(hero)};--tint:${heroTint}`}>
           <div class="hero-copy">
             <h1>A home screen made for <span class="mark">keypad phones<Quill class="load" viewBox="0 0 600 44" d={line} /></span></h1>
-            <p class="lead">Feather is a fast, simple home screen for Android phones with a keypad, like the TIQ M5 and Qin F22. It works on touch phones too.</p>
+            <p class="lead">Feather is a home screen for Android phones with a keypad, like the TIQ M5 and Qin F22. Search, type and open apps with the number keys.</p>
             <div class="cta">
               <a class="btn btn-ink" href={download}><Icon name="download" />Download for Android</a>
               <a class="btn btn-line" href={repo}><Icon name="github" />View on GitHub</a>
@@ -109,7 +123,6 @@ const description = "Feather is a fast, simple home screen for Android phones wi
               <p class="name"><span>{String(i + 1).padStart(2, "0")}</span>{s.name}</p>
               <h2>{s.title}</h2>
               <p class="text">{s.text}</p>
-              {s.keys && <p class="keys">{s.keys.map((key) => <kbd>{key}</kbd>)}<span>{s.keysNote}</span></p>}
             </div>
             <div class="still">
               <Picture src={renders[s.id]} alt={`${s.name} on a keypad phone`} formats={["avif"]} fallbackFormat="webp" widths={[360, 600, 800]} sizes="(min-width: 900px) 50vh, 80vw" />
@@ -123,51 +136,35 @@ const description = "Feather is a fast, simple home screen for Android phones wi
       <div class="wrap">
         <div class="head">
           <h2>Make it <span class="mark">yours<Quill viewBox="0 0 600 44" d={line} /></span></h2>
-          <p>Choose a wallpaper, turn on dark mode and sort your apps the way you like.</p>
+          <p>Sort your apps into categories, choose a wallpaper and turn on dark mode.</p>
         </div>
         <div class="tiles">
           <article class="tile wide">
-            <Picture class="tile-bg" src={photos.deep} alt="" formats={["avif", "webp"]} widths={[800, 1600]} sizes="(min-width: 1280px) 1200px, 100vw" />
+            <Picture class="tile-bg" src={photos.ridges} alt="" formats={["avif", "webp"]} widths={[800, 1600]} sizes="(min-width: 1280px) 1200px, 100vw" />
             <div class="tile-text">
-              <h3>Dark mode</h3>
-              <p>Dark icons and a dimmed wallpaper. Feather can follow your phone's dark mode.</p>
+              <h3>App categories</h3>
+              <p>Sort your apps into categories, each with its own tab. Or keep all apps in one list.</p>
             </div>
             <div class="pair">
-              <Device src={renders.light} alt="The home screen in light mode" />
-              <Device src={renders.dark} alt="The home screen in dark mode" />
+              <Device src={renders["apps-tabs"]} alt="The app list with a tab for each category" />
+              <Device src={renders["apps-all"]} alt="The app list with all apps in one list" />
             </div>
           </article>
-          <article class="tile side on-light">
+          <article class="tile half on-light">
             <Picture class="tile-bg" src={photos.tower} alt="" formats={["avif", "webp"]} widths={[600, 1200]} sizes="(min-width: 900px) 600px, 100vw" />
             <div class="tile-text">
               <h3>Wallpapers</h3>
-              <p>Choose from your photos, colors and photos from Unsplash. Set one wallpaper for light mode and another for dark mode.</p>
+              <p>Choose a photo or a color. Photo Shuffle changes your wallpaper every hour, every day or each time the screen turns on.</p>
             </div>
-            <Device src={renders["front-wallpaper"]} alt="The wallpaper picker" />
+            <Device src={renders["front-shuffle"]} alt="Photo Shuffle in the wallpaper settings" />
           </article>
-          <article class="tile">
-            <Picture class="tile-bg" src={photos.ridges} alt="" formats={["avif", "webp"]} widths={[600, 1200]} sizes="(min-width: 900px) 600px, 100vw" />
+          <article class="tile half">
+            <Picture class="tile-bg" src={photos.deep} alt="" formats={["avif", "webp"]} widths={[600, 1200]} sizes="(min-width: 900px) 600px, 100vw" />
             <div class="tile-text">
-              <h3>App list</h3>
-              <p>Sort apps into categories with tabs, or show all apps at once.</p>
+              <h3>Dark mode</h3>
+              <p>Dark icons and a dimmed wallpaper. Dark mode can match your phone, and it can have its own wallpaper.</p>
             </div>
-            <Device src={renders["front-apps"]} alt="The app list with categories" />
-          </article>
-          <article class="tile on-light">
-            <Picture class="tile-bg" src={photos.dawn} alt="" formats={["avif", "webp"]} widths={[600, 1200]} sizes="(min-width: 900px) 600px, 100vw" />
-            <div class="tile-text">
-              <h3>Folders</h3>
-              <p>Group apps into folders on the home screen.</p>
-            </div>
-            <Device src={renders["front-folder"]} alt="An open folder" />
-          </article>
-          <article class="tile side">
-            <Picture class="tile-bg" src={photos["horizon-line"]} alt="" formats={["avif", "webp"]} widths={[600, 1200]} sizes="(min-width: 900px) 600px, 100vw" />
-            <div class="tile-text">
-              <h3>Settings</h3>
-              <p>Change the clock, the home screen, gestures, keys and more.</p>
-            </div>
-            <Device src={renders["front-settings"]} alt="Feather's Settings" />
+            <Device src={renders["front-home-dark"]} alt="The home screen in dark mode" />
           </article>
         </div>
       </div>
@@ -180,23 +177,42 @@ const description = "Feather is a fast, simple home screen for Android phones wi
           <p>Block distracting apps and hide notifications you don't need.</p>
         </div>
         <div class="tiles">
-          <article class="tile half">
-            <Picture class="tile-bg" src={photos.violet} alt="" formats={["avif", "webp"]} widths={[600, 1200]} sizes="(min-width: 900px) 600px, 100vw" />
+          <article class="tile wide">
+            <Picture class="tile-bg" src={photos.violet} alt="" formats={["avif", "webp"]} widths={[800, 1600]} sizes="(min-width: 1280px) 1200px, 100vw" />
             <div class="tile-text">
               <h3>App limits</h3>
-              <p>Block apps, or add a wait before they open, all day or on a schedule.</p>
+              <p>Block apps, or add a wait before they open, all day or on a schedule. A blocked app's icon turns gray, and the app stays blocked however you open it.</p>
             </div>
-            <Device src={renders["front-limits"]} alt="App limits" />
+            <div class="pair">
+              <Device src={renders["limits-locked"]} alt="The home screen with blocked apps in gray" />
+              <Device src={renders["limits-block"]} alt="The screen a blocked app shows" />
+            </div>
           </article>
-          <article class="tile half">
-            <Picture class="tile-bg" src={photos.water} alt="" formats={["avif", "webp"]} widths={[600, 1200]} sizes="(min-width: 900px) 600px, 100vw" />
+          <article class="tile wide flip">
+            <Picture class="tile-bg" src={photos.water} alt="" formats={["avif", "webp"]} widths={[800, 1600]} sizes="(min-width: 1280px) 1200px, 100vw" />
             <div class="tile-text">
               <h3>Notification filters</h3>
-              <p>Hide notifications from an app, or only the ones that mention certain words.</p>
+              <p>Hide all notifications from an app, or only the ones that mention certain words. Filters also hide notifications you can't swipe away.</p>
             </div>
             <Device src={renders["front-filters"]} alt="Notification filters" />
           </article>
         </div>
+      </div>
+    </section>
+
+    <section class="section" id="more">
+      <div class="wrap">
+        <div class="head">
+          <h2>More features</h2>
+        </div>
+        <dl class="more">
+          {more.map(([name, text]) => (
+            <div>
+              <dt>{name}</dt>
+              <dd>{text}</dd>
+            </div>
+          ))}
+        </dl>
       </div>
     </section>
 
@@ -211,7 +227,7 @@ const description = "Feather is a fast, simple home screen for Android phones wi
             <li>Press Home and choose Feather Launcher.</li>
           </ol>
           <a class="btn btn-white" href={download}><Icon name="download" />Download for Android</a>
-          <p class="fine">Android 11 and newer. Feather tells you when there's an update, and you install it from Settings.</p>
+          <p class="fine">Android 11 and newer. In-app updates.</p>
         </div>
         <div class="qr">
           <div class="qr-code" set:html={qr} />

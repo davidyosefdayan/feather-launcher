@@ -19,10 +19,15 @@ every 10 minutes; if GitHub doesn't answer, it sends people to the releases page
 ## What's in it
 
 - `src/pages/index.astro`: the page and its copy.
-- `src/tour.ts`: what the keypad phone shows in the hero and in each step of the tour (screenshot,
-  angle, size, keys pressed, words). The page, the 3D phone and its still pictures all read it.
+- `src/tour.ts`: what the keypad phone shows in the hero and in each step of the tour: its
+  screenshots, its angle and size, the words, and a short demo (which keys are pressed, for how
+  long, and which screenshot each press brings up). The page, the 3D phone and its still pictures
+  all read it.
 - `src/scripts/phone3d.ts`: the keypad phone, a 3D model in [three.js](https://threejs.org) (MIT)
   shaped like a TIQ M5. Its keys press in.
+- `src/pages/render.astro`: one picture of that phone on a clear background, with any screenshot
+  on it and at any angle (`/render?shot=home-light&ry=-0.3&press=5`, in `npm run dev` only). Use
+  it for pictures of Feather on a phone anywhere else, such as the README or a release.
 - `src/scripts/tour.ts`: on wide screens, keeps the 3D phone on screen and moves it as the page
   scrolls.
 - `src/assets/shots/keypad/`: screenshots from the Launcher_M5 emulator (480x640, like a TIQ M5).

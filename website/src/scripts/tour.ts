@@ -6,7 +6,7 @@
 
 import type { Pose, Presses, View } from "./phone3d";
 
-type Scene = { pose: Pose; view: View; presses: Presses; tint: string };
+type Scene = { pose: Pose; view: View; presses: Presses; tint: string; screen: number };
 
 const clamp = (x: number, a = 0, b = 1) => Math.min(b, Math.max(a, x));
 const smooth = (a: number, b: number, x: number) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
@@ -56,7 +56,7 @@ export async function startTour() {
     phone.setPresses(Math.abs(f - n) < 0.22 ? scenes[n].presses : []);
     if (n !== current) {
       current = n;
-      phone.setScreen(n);
+      phone.setScreen(scenes[n].screen);
       marks.forEach((m, j) => m.classList.toggle("cur", j === n - 1));
     }
     rail?.classList.toggle("on", f > 0.6);
