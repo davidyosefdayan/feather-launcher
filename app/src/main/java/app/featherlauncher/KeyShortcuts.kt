@@ -28,6 +28,7 @@ enum class ActionType(
     APP_ACTION("Open an app action", R.drawable.ic_app_list, Needs.APP, listed = false, needsUnlock = true),
     CALL("Call someone", R.drawable.ic_phone_call, Needs.CONTACT, needsUnlock = true),
     FLASHLIGHT("Flashlight on or off", R.drawable.ic_flashlight),
+    HOME("Home screen", R.drawable.ic_home, needsUnlock = true),
     APP_LIST("App list", R.drawable.ic_app_list, needsUnlock = true),
     NEXT_PAGE("Next home page", R.drawable.ic_chevron_right, needsUnlock = true),
     PREVIOUS_PAGE("Previous home page", R.drawable.ic_chevron_left, needsUnlock = true),
