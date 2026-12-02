@@ -40,6 +40,7 @@ class SettingsActivity : Activity() {
         FILTER("Filter"), NOTIFICATION_HISTORY("Hidden notifications"), KEYBOARD("Keyboard"), WORDS("Your words"), FEEDBACK("Send feedback"),
         FIND(SettingsSearch.HINT),
         PERMISSIONS("Permissions"),
+        SHARE("Share Feather"),
     }
 
     /** What's typed in Search settings, kept while the page is drawn again. */
@@ -263,6 +264,7 @@ class SettingsActivity : Activity() {
             Page.FEEDBACK -> FeedbackSettings(this).build(p)
             Page.FIND -> SettingsSearch(this).build(p)
             Page.PERMISSIONS -> permissions(p)
+            Page.SHARE -> ShareFeather(this).build(p)
         }
         // Back where it was before the first frame shows, so the rebuilt page doesn't flash at the top.
         scroll.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
@@ -865,6 +867,9 @@ class SettingsActivity : Activity() {
             Components.row(this, p, SettingsIndex.iconOf(Page.FEEDBACK), "Send feedback", chevron = true, inset = Ui.SPACE_L) {
                 feedbackFocus = true
                 open(Page.FEEDBACK)
+            },
+            Components.row(this, p, SettingsIndex.iconOf(Page.SHARE), "Share Feather", chevron = true, inset = Ui.SPACE_L) {
+                open(Page.SHARE)
             },
         )))
     }

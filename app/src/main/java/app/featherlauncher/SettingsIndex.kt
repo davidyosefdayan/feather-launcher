@@ -57,6 +57,7 @@ object SettingsIndex {
         Page.HIDDEN -> R.drawable.ic_visibility_off
         Page.FEEDBACK -> R.drawable.ic_message
         Page.PERMISSIONS -> R.drawable.ic_lock
+        Page.SHARE -> R.drawable.ic_share
         Page.MAIN, Page.FIND -> when (id) {
             "backup" -> R.drawable.ic_history
             "updates", "beta" -> R.drawable.ic_arrow_downward
@@ -82,6 +83,8 @@ object SettingsIndex {
         page("notifications", Page.NOTIFICATIONS, "alerts filters"),
         page("hidden", Page.HIDDEN, "hide private secret"),
         page("feedback", Page.FEEDBACK, "report problem bug suggestion contact help"),
+        page("share", Page.SHARE, "send friend give bluetooth quick share qr code link invite download apk"),
+        Entry("share_in_menu", "Show in home screen menu", Page.SHARE, extra = "share feather hide remove menu"),
         Entry("backup", "Backup and restore", Page.MAIN, extra = "save export import transfer new phone"),
         Entry("updates", "Updates", Page.MAIN, extra = "update new version check upgrade"),
         Entry("beta", "Get beta updates", Page.MAIN, extra = "test builds", anchors = listOf("Updates")),

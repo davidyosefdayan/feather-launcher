@@ -2192,11 +2192,14 @@ class HomeActivity : Activity(), HomeScreen.Host {
 
     private fun homeMenu(anchor: Rect) = overlays.showMenu(null, homeMenuItems(), anchor)
 
-    override fun homeMenuItems() = listOf(
+    override fun homeMenuItems() = listOfNotNull(
         MenuItem("Add widget", R.drawable.ic_widgets) { widgets.pick() },
         MenuItem("Pages", R.drawable.ic_grid) { PagesScreen(this, home, homeScreen, overlays) { palette }.open() },
         MenuItem("Wallpaper", R.drawable.ic_wallpaper) { startActivity(Intent(this, WallpaperActivity::class.java)) },
         MenuItem("Settings", R.drawable.ic_settings, badge = Updates.get(this).available != null) { startActivity(Intent(this, SettingsActivity::class.java)) },
+        MenuItem("Share Feather", R.drawable.ic_share) {
+            startActivity(Intent(this, SettingsActivity::class.java).putExtra(SettingsActivity.EXTRA_PAGE, SettingsActivity.Page.SHARE.name))
+        }.takeIf { prefs.shareInMenu },
     )
 
     private fun appMenu(entry: AppEntry, row: View) {
