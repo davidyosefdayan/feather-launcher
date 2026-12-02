@@ -25,9 +25,26 @@ import java.util.concurrent.Executors
  * hands it to Android's installer, which only accepts it if it's signed with the same key.
  */
 class Updates private constructor(private val context: Context) {
-    /** [code] is a beta's versionCode, which is how betas are compared; 0 for a release. [published] is when it came out. */
+    /**
+     * [code] is a beta's versionCode, which is how betas are compared; 0 for a release. [published]
+     * is when it came out. [history] is what's new in it and in every release since this version,
+     * newest first, so someone who skipped one still reads about it.
+     */
     class Release(val version: String, val apkUrl: String, val size: Long, val sha256: String?, val notes: String,
-        val code: Long = 0, val published: Long = 0)
+        val code: Long = 0, val published: Long = 0, history: List<Notes> = emptyList()) {
+        val history: List<Notes> = history.ifEmpty { listOf(Notes(version, notes)) }
+    }
+
+    /** One version's release notes, as written on GitHub. */
+    class Notes(val version: String, val text: String)
+
+    /** Where an update is: nothing yet, downloading ([percent]), handed to Android, or stopped with a reason. */
+    sealed class State {
+        object Idle : State()
+        class Downloading(val percent: Int) : State()
+        object Installing : State()
+        class Failed(val reason: String) : State()
+    }
 
     private val sp = context.getSharedPreferences("updates", Context.MODE_PRIVATE)
     private val io = Executors.newSingleThreadExecutor()
@@ -52,9 +69,39 @@ class Updates private constructor(private val context: Context) {
         get() = sp.getBoolean("betas", " beta " in currentVersion)
         set(value) = sp.edit().putBoolean("betas", value).apply()
 
+    /** Kept here, not on a screen, so closing the Updates sheet and opening it again shows the same progress. */
+    var state: State = State.Idle
+        private set(value) {
+            field = value
+            watchers.toList().forEach { it(value) }
+        }
+    private val watchers = mutableSetOf<(State) -> Unit>()
+
+    /** Calls [watcher] with every change of [state]; the returned function stops it. */
+    fun watch(watcher: (State) -> Unit): () -> Unit {
+        watchers += watcher
+        return { watchers -= watcher }
+    }
+
     /** Downloading or installing right now. */
-    var busy = false
-        private set
+    val busy get() = state is State.Downloading || state is State.Installing
+
+    /**
+     * Sent to Android's "Install unknown apps" switch to allow updates. Kept on disk: turning it
+     * on restarts Feather on some Android versions (11 does), and the update carries on after.
+     */
+    fun waitForInstallPermission() = sp.edit().putLong("install_asked", System.currentTimeMillis()).apply()
+
+    /** True once, when coming back allowed within a few minutes of [waitForInstallPermission]. */
+    fun takeInstallPermission(): Boolean {
+        val asked = sp.getLong("install_asked", 0)
+        if (asked == 0L || !context.packageManager.canRequestPackageInstalls()) return false
+        sp.edit().remove("install_asked").apply()
+        return System.currentTimeMillis() - asked < 10 * 60_000L
+    }
+
+    /** When GitHub was last reached, or 0. */
+    val lastChecked get() = sp.getLong("checked", 0)
 
     /**
      * Checks again if the last check was a day or more ago. When GitHub can't be reached (offline,
@@ -74,40 +121,56 @@ class Updates private constructor(private val context: Context) {
     }
     private var checking = false
 
-    /** Looks at the latest release; [done] gets false if GitHub couldn't be reached. */
+    /** Looks at the newest releases; [done] gets false if GitHub couldn't be reached. */
     fun check(done: (Boolean) -> Unit) {
         io.execute {
-            val latest = runCatching { retrying { parse(JSONObject(fetch(LATEST))) } }
-            // There's no beta between a release and the next change.
-            val beta = if (betas) runCatching { retrying { parse(JSONObject(fetch(BETA))) } }.getOrNull() else null
+            // One request brings the releases, their notes and the beta (there's no beta between a
+            // release and the next change).
+            val all = runCatching { retrying { org.json.JSONArray(fetch(RELEASES)) } }.map { list ->
+                // Releases and the beta; any other pre-release isn't offered.
+                (0 until list.length()).map { list.getJSONObject(it) }
+                    .filter { !it.optBoolean("draft") && (!it.optBoolean("prerelease") || it.optString("tag_name") == "beta") }
+                    .mapNotNull { o -> runCatching { parse(o) }.getOrNull()?.let { it to (o.getString("tag_name") == "beta") } }
+            }
             main.post {
-                latest.onSuccess { release ->
+                all.onSuccess { found ->
                     sp.edit().putLong("checked", System.currentTimeMillis()).apply()
+                    val releases = found.filter { !it.second }.map { it.first }
+                    val latest = releases.maxByOrNull { it.published }
+                    val beta = if (betas) found.firstOrNull { it.second }?.first else null
                     // Of the release and the beta, whichever came out last.
-                    save(listOfNotNull(release, beta).filter(::isNewerThanThis).maxByOrNull { it.published })
+                    save(listOfNotNull(latest, beta).filter(::isNewerThanThis).maxByOrNull { it.published }?.let { next ->
+                        if (next.code > 0) next
+                        else Release(next.version, next.apkUrl, next.size, next.sha256, next.notes, next.code, next.published,
+                            releases.filter { isNewerThanThis(it) && !isNewer(it.version, next.version) }
+                                .sortedByDescending { it.published }.map { Notes(it.version, it.notes) })
+                    })
                 }
-                done(latest.isSuccess)
+                done(all.isSuccess)
             }
         }
     }
 
     /**
-     * Downloads [release] and asks Android to install it. [progress] gets 0 to 100 while
-     * downloading; [failed] gets a reason to show if it doesn't get as far as Android's prompt.
+     * Downloads [release] and asks Android to install it, reporting along the way in [state]. If it
+     * doesn't get as far as Android's prompt, [state] says why.
      */
-    fun install(release: Release, progress: (Int) -> Unit, failed: (String) -> Unit) {
+    fun install(release: Release) {
         if (busy) return
-        busy = true
+        state = State.Downloading(0)
         io.execute {
             val result = runCatching {
-                val apk = download(release) { pct -> main.post { progress(pct) } }
+                val apk = download(release) { pct -> main.post { if (state is State.Downloading) state = State.Downloading(pct) } }
+                main.post { state = State.Installing }
                 commit(apk)
             }
-            main.post {
-                busy = false
-                result.onFailure { failed(it.message ?: "Couldn't download the update") }
-            }
+            main.post { result.onFailure { state = State.Failed(it.message ?: "Couldn't download the update. Try again.") } }
         }
+    }
+
+    /** What Android's installer said: [UpdateReceiver] passes it on. */
+    internal fun installEnded(failed: String?) {
+        state = if (failed == null) State.Idle else State.Failed(failed)
     }
 
     private fun download(release: Release, progress: (Int) -> Unit): File {
@@ -127,7 +190,7 @@ class Updates private constructor(private val context: Context) {
                         if (n < 0) break
                         out.write(buf, 0, n)
                         read += n
-                        if (release.size > 0) progress((100 * read / release.size).toInt())
+                        if (release.size > 0) progress((100 * read / release.size).toInt().coerceAtMost(100))
                     }
                 }
             }
@@ -188,8 +251,36 @@ class Updates private constructor(private val context: Context) {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         nm.notify(NOTIFICATION, Notification.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.ic_arrow_downward)
-            .setContentTitle("Feather Launcher ${release.version} is available")
-            .setContentText("Tap to see what's new and update.")
+            .setContentTitle("Update available")
+            .setContentText("Feather Launcher ${release.version} is ready to download. Tap to see what's new.")
+            .setStyle(Notification.BigTextStyle().bigText("Feather Launcher ${release.version} is ready to download. Tap to see what's new."))
+            .setContentIntent(open)
+            .setAutoCancel(true)
+            .build())
+    }
+
+    /**
+     * Just updated. Android may not let Feather open its home screen by itself now (Android 11
+     * doesn't, unless Feather's accessibility or notification access is on), so this says it's
+     * done, and tapping it opens the home screen. The home screen clears it as it opens.
+     */
+    internal fun notifyUpdated() {
+        if (isDev) return
+        val nm = context.getSystemService(NotificationManager::class.java)
+        if (!nm.areNotificationsEnabled()) return
+        // Shows at the top of the screen, without a sound: it's the answer to pressing Install.
+        nm.createNotificationChannel(NotificationChannel(CHANNEL_DONE, "Update installed", NotificationManager.IMPORTANCE_HIGH).apply {
+            setSound(null, null)
+            enableVibration(false)
+        })
+        val open = PendingIntent.getActivity(context, 1,
+            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).setPackage(context.packageName)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        nm.notify(NOTIFICATION, Notification.Builder(context, CHANNEL_DONE)
+            .setSmallIcon(R.drawable.ic_check)
+            .setContentTitle("Feather Launcher updated")
+            .setContentText("Tap to open your home screen and see what's new.")
             .setContentIntent(open)
             .setAutoCancel(true)
             .build())
@@ -201,16 +292,45 @@ class Updates private constructor(private val context: Context) {
             if (release == null) remove("release")
             else putString("release", JSONObject()
                 .put("version", release.version).put("url", release.apkUrl).put("size", release.size)
-                .put("sha256", release.sha256).put("notes", release.notes).put("code", release.code).put("published", release.published).toString())
+                .put("sha256", release.sha256).put("notes", release.notes).put("code", release.code).put("published", release.published)
+                .put("history", org.json.JSONArray(release.history.map { JSONObject().put("version", it.version).put("notes", it.text) }))
+                .toString())
         }.apply()
     }
 
     /** The saved release, unless this version has caught up with it (it was just installed). */
-    private fun load(): Release? = runCatching {
+    private fun load(): Release? = saved()?.takeIf { isNewerThanThis(it) }
+
+    /** The release saved at the last check, newer or not. Saved before 1.8 it has no history. */
+    private fun saved(): Release? = runCatching {
         val o = JSONObject(sp.getString("release", null) ?: return null)
+        val history = o.optJSONArray("history")?.let { a ->
+            (0 until a.length()).map { a.getJSONObject(it) }.map { Notes(it.getString("version"), it.optString("notes")) }
+        }.orEmpty()
         Release(o.getString("version"), o.getString("url"), o.optLong("size"), o.optString("sha256").ifEmpty { null }, o.optString("notes"),
-            o.optLong("code"), o.optLong("published"))
-    }.getOrNull()?.takeIf { isNewerThanThis(it) }
+            o.optLong("code"), o.optLong("published"), history)
+    }.getOrNull()
+
+    /**
+     * Once, the first time this version runs after an update: the release that was installed, to
+     * show what's new in it. Also clears the "update available" notification, now out of date.
+     * Null after a fresh install, or when the update came from somewhere else (no notes saved).
+     */
+    fun takeWhatsNew(): Release? {
+        if (isDev) return null
+        val last = sp.getLong("version_code", 0)
+        if (last == currentCode) return null
+        sp.edit().putLong("version_code", currentCode).apply()
+        val release = saved()
+        val installed = release != null && if (release.code > 0) release.code == currentCode else release.version == currentVersion
+        // Before 1.8 the version wasn't kept, so the saved release is the only sign of an update.
+        // Otherwise this is a fresh install, whose "update available" notification stays.
+        if (last > currentCode || (last == 0L && !installed)) return null
+        context.getSystemService(NotificationManager::class.java).cancel(NOTIFICATION)
+        if (!installed) return null
+        sp.edit().remove("release").apply()
+        return release
+    }
 
     private fun isNewerThanThis(release: Release) = when {
         release.code > 0 -> release.code > currentCode
@@ -249,10 +369,15 @@ class Updates private constructor(private val context: Context) {
     companion object {
         /** How long a check that couldn't reach GitHub waits before the next. */
         private const val RETRY = 6 * 60 * 60_000L
-        private const val LATEST = "https://api.github.com/repos/davidyosefdayan/feather-launcher/releases/latest"
-        private const val BETA = "https://api.github.com/repos/davidyosefdayan/feather-launcher/releases/tags/beta"
+        /**
+         * The newest releases, with the beta. A test build made with -PupdateFeed reads them from
+         * that address instead (see the README), so the whole update can be tried without GitHub.
+         */
+        private val RELEASES = BuildConfig.UPDATE_FEED.ifEmpty { "https://api.github.com/repos/davidyosefdayan/feather-launcher" } +
+            "/releases?per_page=15"
         private const val DAY = 24 * 60 * 60 * 1000L
         private const val CHANNEL = "updates"
+        private const val CHANNEL_DONE = "update_installed"
         private const val NOTIFICATION = 7001
 
         @Volatile private var instance: Updates? = null
@@ -272,17 +397,11 @@ class Updates private constructor(private val context: Context) {
             val digest = apk.optString("digest").removePrefix("sha256:").lowercase().takeIf { it.length == 64 }
             val beta = o.getString("tag_name") == "beta"
             val version = if (beta) o.optString("name").removePrefix("Feather Launcher ") else o.getString("tag_name").removePrefix("v")
-            return Release(version, apk.getString("browser_download_url"), apk.optLong("size"), digest, plain(o.optString("body")),
+            return Release(version, apk.getString("browser_download_url"), apk.optLong("size"), digest, o.optString("body").trim(),
                 if (beta) version.substringAfterLast(" beta ").toLongOrNull() ?: return null else 0,
                 runCatching { java.time.Instant.parse(o.getString("published_at")).toEpochMilli() }.getOrDefault(0))
         }
 
-        /** Release notes are Markdown on GitHub; in the app they're plain text with bullets. */
-        private fun plain(markdown: String) = markdown.lines().joinToString("\n") { line ->
-            line.replace("**", "").replace("__", "").replace("`", "")
-                .replace(Regex("""^#+\s*"""), "")
-                .replace(Regex("""^(\s*)[-*]\s+"""), "$1• ")
-        }.trim()
 
         /** Compares versions like "1.10" and "1.9" number by number; a beta ("1.5 beta 112") counts as its release. */
         fun isNewer(version: String, than: String): Boolean {
@@ -318,9 +437,15 @@ class UpdateReceiver : BroadcastReceiver() {
         if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
             // Not over the lock screen: it would cover it while it stays locked underneath, taking
             // the keypad. Unlocking shows the home screen anyway.
-            if (context.getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked) return
-            context.startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
-                .setPackage(context.packageName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            if (!context.getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked)
+                context.startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+                    .setPackage(context.packageName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            // Android doesn't always let it open (see notifyUpdated): if it hasn't in a moment, say so.
+            val pending = goAsync()
+            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                if (HomeActivity.running == null) Updates.get(context).notifyUpdated()
+                pending.finish()
+            }, 2500)
             return
         }
         when (intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
@@ -330,10 +455,14 @@ class UpdateReceiver : BroadcastReceiver() {
                 context.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
             // When it works, Android restarts the launcher as the new version.
-            PackageInstaller.STATUS_SUCCESS -> Unit
+            PackageInstaller.STATUS_SUCCESS -> Updates.get(context).installEnded(null)
             // Cancelled on Android's prompt: nothing to say.
-            PackageInstaller.STATUS_FAILURE_ABORTED -> Unit
-            else -> Toast.makeText(context, "The update didn't install. Try again from Settings.", Toast.LENGTH_LONG).show()
+            PackageInstaller.STATUS_FAILURE_ABORTED -> Updates.get(context).installEnded(null)
+            PackageInstaller.STATUS_FAILURE_STORAGE -> Updates.get(context).installEnded("There isn't enough space on your phone. Free up some space and try again.")
+            else -> {
+                Updates.get(context).installEnded("The update didn't install. Try again.")
+                Toast.makeText(context, "The update didn't install. Try again from Settings.", Toast.LENGTH_LONG).show()
+            }
         }
     }
 }

@@ -1,7 +1,6 @@
 package app.featherlauncher
 
 import android.Manifest
-import android.accessibilityservice.AccessibilityService
 import android.app.Application
 import android.content.Context
 import android.content.Intent
@@ -31,9 +30,6 @@ object KeyboardLink : KeyboardHost {
     private fun heldShortcut(context: Context, keyCode: Int, app: String?) =
         KeyShortcuts.get(context).forKey(keyCode, app, false).firstOrNull { it.press == Press.LONG }
 
-    override fun goBack(context: Context): Boolean =
-        LauncherService.running?.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK) == true
-
     override fun openSettings(context: Context) {
         context.startActivity(
             Intent(context, SettingsActivity::class.java)
@@ -52,6 +48,8 @@ object KeyboardLink : KeyboardHost {
         }
         return names
     }
+
+    override fun lastWasTouch(): Boolean? = LastInput.lastWasTouch()
 
     override fun colors(context: Context): KeyboardColors {
         val prefs = Prefs(context)

@@ -1,0 +1,260 @@
+---
+import { Picture, getImage } from "astro:assets";
+import QRCode from "qrcode";
+import "../styles/global.css";
+import Quill from "../components/Quill.astro";
+import Icon from "../components/Icon.astro";
+import Device from "../components/Device.astro";
+import { keypad, photos, renders } from "../assets";
+import { hero, steps } from "../tour";
+import logo from "../assets/brand/logo.svg";
+import logoDark from "../assets/brand/logo-dark.svg";
+
+const repo = "https://github.com/davidyosefdayan/feather-launcher";
+const download = "/download";
+const qr = await QRCode.toString("https://featherlauncher.com/download", {
+  type: "svg", margin: 0, errorCorrectionLevel: "M", color: { dark: "#0b2530", light: "#ffffff" },
+});
+
+// What the live 3D phone needs for the hero and each step: every screenshot once, and for each
+// scene its first screenshot and its demo, with screenshots named by their place in that list.
+const scenes = [hero, ...steps];
+const shots = [...new Set(scenes.flatMap((s) => s.frames))];
+const screens = await Promise.all(shots.map(async (shot) => (await getImage({ src: keypad[shot], width: 480, format: "webp", quality: 90 })).src));
+const heroTint = "#8fcdf0";
+const tour = JSON.stringify(scenes.map((s) => ({
+  pose: s.pose, view: s.view, night: "night" in s && !!s.night,
+  screen: shots.indexOf(s.frames[0]),
+  presses: s.beats.map((b) => ({ keys: b.keys, seconds: b.seconds, ...(b.frame === undefined ? {} : { screen: shots.indexOf(s.frames[b.frame]) }) })),
+})));
+
+// The logo's handwritten line, for under a few words.
+const line = "M8,24 C130,36 270,36 390,26 C440,22 478,8 506,12 C530,16 520,32 538,31 C560,30 574,18 594,19";
+
+// The rest of what Feather does, as short facts.
+const more = [
+  ["A shortcut on any key", "Press, hold or double press a key, or press two keys together, to open an app, call a contact or turn on the flashlight. Shortcuts work in all apps."],
+  ["Swipe typing, emoji and voice typing", "Feather Keyboard also learns the words you type and puts in Hebrew final letters for you."],
+  ["Custom categories", "Add your own categories and choose the apps in each one."],
+  ["Hidden apps", "Hide apps on their own page, with a PIN if you want one."],
+  ["Notification badges", "An app's icon shows how many notifications it has."],
+  ["Backup and restore", "Save your setup to a file and restore it on another phone."],
+  ["Setup over adb", "Load categories, hidden apps, shortcuts and filters from a JSON file to set up many phones the same way."],
+  ["Open source", "Plain Kotlin with no third-party libraries. The code is on GitHub."],
+];
+
+// A still's size and place on wide screens, to sit exactly where the live phone does.
+const place = (s: { view: { zoom: number; cx: number; cy: number } }) =>
+  `--zoom:${s.view.zoom};--cx:${s.view.cx};--cy:${s.view.cy}`;
+
+const credits = [
+  ["Luca Zanon", "https://unsplash.com/photos/X0OoHrPvgXE"],
+  ["Julien Moreau", "https://unsplash.com/photos/688Fna1pwOQ"],
+  ["Nitish Kadam", "https://unsplash.com/photos/L1B7G6XmG_8"],
+  ["Griffin Keller", "https://unsplash.com/photos/-mNvCsNlsSE"],
+  ["Elliott Engelmann", "https://unsplash.com/photos/DjlKxYFJlTc"],
+];
+const description = "Feather is a home screen for Android phones with a keypad. Smart Search with T9, a keyboard for T9 and touch typing, key shortcuts, zmanim and the Hebrew date. Free and open source.";
+---
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Feather Launcher: a home screen for keypad phones</title>
+  <meta name="description" content={description} />
+  <meta name="theme-color" content="#f1f5f7" />
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+  <link rel="preload" href="/fonts/poppins-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin />
+  <meta property="og:title" content="Feather Launcher" />
+  <meta property="og:description" content={description} />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://featherlauncher.com/" />
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="top">
+    <div class="bar">
+      <a class="logo" href="/"><img src={logo.src} alt="Feather Launcher" width="200" height="43" /></a>
+      <nav aria-label="Sections">
+        <a href="#search">Features</a>
+        <a href="#yours">Customize</a>
+        <a href="#limits">App limits</a>
+      </nav>
+      <a class="btn btn-ink btn-small" href="#download"><Icon name="download" />Download</a>
+    </div>
+  </header>
+
+  <main id="main">
+    <!-- The hero and the tour share one stage. On wide screens a live 3D phone stays on it while
+         the page scrolls; everywhere else each part shows its own still picture of the phone. -->
+    <div class="show" data-screens={JSON.stringify(screens)} data-tour={tour}>
+      <div class="stage">
+        <div class="wash" aria-hidden="true">
+          {scenes.map((s) => <div class:list={{ night: "night" in s && s.night }} style={`--tint:${"tint" in s ? s.tint : heroTint}`}></div>)}
+        </div>
+        <canvas class="gl" aria-hidden="true"></canvas>
+        <div class="words"></div>
+        <nav class="rail" aria-label="Features">
+          {steps.map((s) => <a href={`#${s.id}`}><span>{s.name}</span></a>)}
+        </nav>
+      </div>
+
+      <div class="acts">
+        <section class="act hero" style={`${place(hero)};--tint:${heroTint}`}>
+          <div class="hero-copy">
+            <h1>A home screen made for <span class="mark">keypad phones<Quill class="load" viewBox="0 0 600 44" d={line} /></span></h1>
+            <p class="lead">Feather is a home screen for Android phones with a keypad, like the TIQ M5 and Qin F22. Search, type and open apps with the number keys.</p>
+            <div class="cta">
+              <a class="btn btn-ink" href={download}><Icon name="download" />Download for Android</a>
+              <a class="btn btn-line" href={repo} target="_blank" rel="noopener"><Icon name="github" />View on GitHub</a>
+            </div>
+            <p class="fine">Free and open source. Android 11 and newer.</p>
+          </div>
+          <div class="still wide-only">
+            <Picture src={renders.hero} alt="Feather's home screen on a keypad phone" formats={["avif"]} fallbackFormat="webp" widths={[480, 800]} sizes="60vh" loading="eager" fetchpriority="high" />
+          </div>
+          <div class="still small-only">
+            <Picture src={renders["hero-small"]} alt="Feather's home screen on a keypad phone" formats={["avif"]} fallbackFormat="webp" widths={[360, 600, 800]} sizes="80vw" loading="eager" />
+          </div>
+        </section>
+
+        {steps.map((s, i) => (
+          <section class:list={["act step", { night: s.night }]} id={s.id} style={`--tint:${s.tint}`}>
+            <div class:list={["copy", { night: s.night }]}>
+              <p class="name"><span>{String(i + 1).padStart(2, "0")}</span>{s.name}</p>
+              <h2>{s.title}</h2>
+              <p class="text">{s.text}</p>
+            </div>
+            <div class="still">
+              <Picture src={renders[s.id]} alt={`${s.name} on a keypad phone`} formats={["avif"]} fallbackFormat="webp" widths={[360, 600, 800]} sizes="(min-width: 900px) 50vh, 80vw" />
+            </div>
+          </section>
+        ))}
+      </div>
+    </div>
+
+    <section class="section" id="yours">
+      <div class="wrap">
+        <div class="head">
+          <h2>Make it <span class="mark">yours<Quill viewBox="0 0 600 44" d={line} /></span></h2>
+          <p>Sort your apps into categories and choose your wallpaper.</p>
+        </div>
+        <div class="tiles">
+          <article class="tile wide">
+            <Picture class="tile-bg" src={photos.ridges} alt="" formats={["avif", "webp"]} widths={[800, 1600]} sizes="(min-width: 1280px) 1200px, 100vw" />
+            <div class="tile-text">
+              <h3>App categories</h3>
+              <p>Sort your apps into categories, each with its own tab. Or keep all apps in one list.</p>
+            </div>
+            <div class="pair">
+              <Device src={renders["apps-tabs"]} alt="The app list with a tab for each category" />
+              <Device src={renders["apps-all"]} alt="The app list with all apps in one list" />
+            </div>
+          </article>
+          <article class="tile wide flip on-light">
+            <Picture class="tile-bg" src={photos.tower} alt="" formats={["avif", "webp"]} widths={[800, 1600]} sizes="(min-width: 1280px) 1200px, 100vw" />
+            <div class="tile-text">
+              <h3>Wallpapers</h3>
+              <p>Choose a photo or a color. Photo Shuffle changes your wallpaper every hour, every day or each time the screen turns on.</p>
+            </div>
+            <div class="pair">
+              <Device src={renders["wallpaper-shuffle"]} alt="Photo Shuffle in the wallpaper settings" />
+              <Device src={renders["wallpaper-picker"]} alt="The wallpaper picker" />
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="limits">
+      <div class="wrap">
+        <div class="head">
+          <h2>Spend <span class="mark violet">less time<Quill viewBox="0 0 600 44" d={line} /></span> on your phone</h2>
+          <p>Block distracting apps and hide notifications you don't need.</p>
+        </div>
+        <div class="tiles">
+          <article class="tile wide">
+            <Picture class="tile-bg" src={photos.violet} alt="" formats={["avif", "webp"]} widths={[800, 1600]} sizes="(min-width: 1280px) 1200px, 100vw" />
+            <div class="tile-text">
+              <h3>App limits</h3>
+              <p>Block apps, or add a wait before they open, all day or on a schedule. A blocked app's icon turns gray, and the app stays blocked however you open it.</p>
+            </div>
+            <div class="pair">
+              <Device src={renders["limits-locked"]} alt="The home screen with blocked apps in gray" />
+              <Device src={renders["limits-block"]} alt="The screen a blocked app shows" />
+            </div>
+          </article>
+          <article class="tile wide flip">
+            <Picture class="tile-bg" src={photos.water} alt="" formats={["avif", "webp"]} widths={[800, 1600]} sizes="(min-width: 1280px) 1200px, 100vw" />
+            <div class="tile-text">
+              <h3>Notification filters</h3>
+              <p>Hide all notifications from an app, or only the ones that mention certain words. Filters also hide notifications you can't swipe away.</p>
+            </div>
+            <Device src={renders["front-filters"]} alt="Notification filters" />
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="more">
+      <div class="wrap">
+        <div class="head">
+          <h2>More features</h2>
+        </div>
+        <dl class="more">
+          {more.map(([name, text]) => (
+            <div>
+              <dt>{name}</dt>
+              <dd>{text}</dd>
+            </div>
+          ))}
+        </dl>
+      </div>
+    </section>
+
+    <section class="get" id="download">
+      <Picture class="bg" src={photos.horizon} alt="" formats={["avif", "webp"]} widths={[800, 1600, 2400]} sizes="100vw" />
+      <div class="wrap">
+        <div class="get-copy">
+          <h2>Download <span class="mark light">Feather<Quill viewBox="0 0 600 44" d={line} /></span></h2>
+          <ol>
+            <li>Download Feather on your phone.</li>
+            <li>Open the file. If your phone asks, allow your browser to install apps.</li>
+            <li>Press Home and choose Feather Launcher.</li>
+          </ol>
+          <a class="btn btn-white" href={download}><Icon name="download" />Download for Android</a>
+          <p class="fine">Android 11 and newer. In-app updates.</p>
+        </div>
+        <div class="qr">
+          <div class="qr-code" set:html={qr} />
+          <p>Scan to download on your phone</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <div class="wrap">
+      <a href="/"><img src={logoDark.src} alt="Feather Launcher" width="150" height="32" class="foot-logo" /></a>
+      <nav aria-label="Links">
+        <a href={repo} target="_blank" rel="noopener">GitHub</a>
+        <a href={`${repo}/releases`} target="_blank" rel="noopener">Releases</a>
+        <a href={`${repo}/blob/main/LICENSE`} target="_blank" rel="noopener">License</a>
+      </nav>
+      <p class="credits">
+        No cookies or tracking. Photos from Unsplash by {credits.map(([name, url], i) => (
+          <>{i > 0 && (i === credits.length - 1 ? " and " : ", ")}<a href={url} target="_blank" rel="noopener">{name}</a></>
+        ))}.
+      </p>
+    </div>
+  </footer>
+
+  <script>
+    import { startTour } from "../scripts/tour";
+    startTour();
+  </script>
+</body>
+</html>

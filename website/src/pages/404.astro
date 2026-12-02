@@ -1,0 +1,32 @@
+---
+import "../styles/global.css";
+import Icon from "../components/Icon.astro";
+import logo from "../assets/brand/logo.svg";
+---
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Page not found: Feather Launcher</title>
+  <meta name="robots" content="noindex" />
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+</head>
+<body>
+  <main class="missing">
+    <a href="/"><img src={logo.src} alt="Feather Launcher" width="200" height="43" /></a>
+    <h1>Page not found</h1>
+    <p>This page doesn't exist. It may have moved.</p>
+    <div class="cta">
+      <a class="btn btn-ink" href="/">Go to the home page</a>
+      <a class="btn btn-line" href="/download"><Icon name="download" />Download Feather</a>
+    </div>
+  </main>
+</body>
+</html>
+<style>
+  .missing { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; padding: 40px 24px; text-align: center; background: var(--studio); }
+  .missing img { height: 36px; width: auto; margin-bottom: 30px; }
+  .missing h1 { font-size: clamp(32px, 6vw, 52px); }
+  .missing p { color: var(--text-2); font-size: 18px; margin-bottom: 12px; }
+</style>

@@ -17,6 +17,8 @@ class MenuItem(
     val icon: Int,
     val danger: Boolean = false,
     val drawable: android.graphics.drawable.Drawable? = null,
+    /** A dot after the label: something new inside (an update, on Settings). */
+    val badge: Boolean = false,
     val action: () -> Unit,
 )
 
@@ -273,6 +275,10 @@ class Overlays(private val root: FrameLayout, private val palette: () -> Palette
                     marginStart = dp(Ui.SPACE_M)
                 }
             })
+            if (item.badge) addView(Components.dot(ctx, p.accent), LinearLayout.LayoutParams(dp(8), dp(8)).apply {
+                marginStart = dp(Ui.SPACE_S)
+                marginEnd = dp(Ui.SPACE_XS)
+            })
             setOnClickListener {
                 dismiss()
                 item.action()
@@ -399,10 +405,7 @@ class Overlays(private val root: FrameLayout, private val palette: () -> Palette
             }
         }) else null)
         field.requestFocus()
-        field.post {
-            ctx.getSystemService(android.view.inputmethod.InputMethodManager::class.java)
-                .showSoftInput(field, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
-        }
+        field.post { Ui.showKeyboard(field) }
     }
 
     /** A card in the middle of the screen, for folders. */

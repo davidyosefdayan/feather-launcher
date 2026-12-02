@@ -44,8 +44,12 @@ class LauncherService : AccessibilityService() {
         }
     }
 
+    /** Tells [LastInput] about every touch, so the home screen knows whether a key or a touch came last. */
+    private var touchWatcher: android.view.View? = null
+
     override fun onServiceConnected() {
         running = this
+        touchWatcher = LastInput.watch(this)
         registerReceiver(screenOn, IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_ON)
             addAction(Intent.ACTION_USER_PRESENT)
@@ -54,6 +58,8 @@ class LauncherService : AccessibilityService() {
 
     override fun onDestroy() {
         running = null
+        LastInput.stopWatching(this, touchWatcher)
+        touchWatcher = null
         runCatching { unregisterReceiver(screenOn) }
         main.removeCallbacks(recheck)
         super.onDestroy()
@@ -94,16 +100,34 @@ class LauncherService : AccessibilityService() {
         val down = event.action == KeyEvent.ACTION_DOWN
         val others = pressed - code
         if (down) pressed += code else pressed -= code
+        if (down && event.repeatCount == 0) LastInput.pressed()
         if (down && event.repeatCount == 0) owned -= code
         if (!down) watched.remove(code)?.let(main::removeCallbacks)
         // While settings waits for a key to be pressed, every key goes there untouched.
-        if (capturing && code !in owned) return false
+        if (capturing && code !in owned) {
+            // Straight to settings: some phones keep a key from apps (the M5 keeps Menu, its top
+            // left key), so settings wouldn't see it otherwise. Power and End call stay the phone's.
+            return KeyShortcuts.canUse(code) && captureKeys?.invoke(event) == true
+        }
         if (!down || event.repeatCount > 0) {
             if (code !in owned) return false
             if (!down) {
                 owned -= code
+                if (code == KeyEvent.KEYCODE_BACK) main.removeCallbacks(backRepeat)
                 release(code)
             }
+            return true
+        }
+
+        // Back while Feather's keyboard has something to delete: it deletes, and held it keeps
+        // deleting. Taken here: some phones (the M5) pass Back on only once it's let go, so the
+        // keyboard never sees it held. (The M5 still opens Recent apps when Back is held half a
+        // second; that's decided before any app sees the key, so nothing here can stop it.)
+        if (code == KeyEvent.KEYCODE_BACK && FeatherKeyboard.deletesOnBack && isTyping()) {
+            if (FeatherKeyboard.running?.deleteForBack() != true) return false
+            owned += code
+            held += code
+            main.postDelayed(backRepeat, android.view.ViewConfiguration.getLongPressTimeout().toLong())
             return true
         }
 
@@ -203,6 +227,13 @@ class LauncherService : AccessibilityService() {
     }
 
     private val pressActions = HashMap<Int, () -> Unit>()
+
+    /** Back held while the keyboard deletes: another letter every [BACK_REPEAT_MS] until it's let go or nothing's left. */
+    private val backRepeat: Runnable = object : Runnable {
+        override fun run() {
+            if (FeatherKeyboard.running?.deleteForBack() == true) main.postDelayed(this, BACK_REPEAT_MS)
+        }
+    }
 
     /**
      * Does [action] if [code], a number left to the lock screen, is still down when the long press
@@ -332,9 +363,14 @@ class LauncherService : AccessibilityService() {
 
     companion object {
         private const val DOUBLE_PRESS_MS = 300L
+        /** Back held while deleting: a letter this often, as holding Delete does on other keyboards. */
+        private const val BACK_REPEAT_MS = 50L
 
         /** Set by settings while it waits for the user to press the key for a shortcut. */
         @Volatile var capturing = false
+
+        /** Set by settings while it waits for a key: gets each key first, and true if it took it. */
+        var captureKeys: ((KeyEvent) -> Boolean)? = null
 
         /** The running service, if the user has turned it on. */
         var running: LauncherService? = null

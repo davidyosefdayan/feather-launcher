@@ -19,6 +19,13 @@ val commits = providers.exec {
 }.standardOutput.asText.get().trim().toIntOrNull() ?: 1
 val beta = providers.gradleProperty("beta").isPresent
 
+// For trying the whole update on an emulator without GitHub: -PupdateFeed=http://10.0.2.2:8000
+// reads releases from that address (see the README), and -PtestVersion=1.7.1 -PtestCode=150 make a
+// build that's older or newer than another. Never used for a build that's shared.
+val updateFeed = providers.gradleProperty("updateFeed").orNull.orEmpty()
+val testVersion = providers.gradleProperty("testVersion").orNull
+val testCode = providers.gradleProperty("testCode").orNull?.toIntOrNull()
+
 android {
     namespace = "app.featherlauncher"
     compileSdk = 37
@@ -28,10 +35,18 @@ android {
         minSdk = 30
         targetSdk = 37
         // Raise for every release; the updater compares it with the release's tag (v1.1).
-        val release = "1.7"
-        versionCode = commits
-        versionName = if (beta) "$release beta $commits" else release
+        val release = "1.8"
+        versionCode = testCode ?: commits
+        versionName = testVersion ?: if (beta) "$release beta $commits" else release
+        buildConfigField("String", "UPDATE_FEED", "\"$updateFeed\"")
     }
+
+    buildFeatures {
+        buildConfig = true
+    }
+
+    // A test feed on this computer is plain http, which only that build allows.
+    if (updateFeed.isNotEmpty()) sourceSets.getByName("release").res.srcDir("src/updateFeed/res")
 
     signingConfigs {
         // Feather Dev's key is public on purpose, so anyone's Dev build updates anyone else's.
@@ -75,10 +90,25 @@ android {
     androidResources {
         noCompress += "dict"
     }
+
+    // Tests run on the computer (./gradlew test). Robolectric gives them Android's own classes,
+    // like the Hebrew calendar, without a phone; only the tests use it, never the app.
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+        // A failing test prints why, so it can be read in GitHub's log.
+        unitTests.all {
+            it.testLogging {
+                events("failed")
+                exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+            }
+        }
+    }
 }
 
 dependencies {
     implementation(project(":keyboard"))
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.18.1")
 }
 
 // Every Dev build has the same versionCode, so any one installs over any other, older or newer.

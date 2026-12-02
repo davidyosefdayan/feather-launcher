@@ -277,6 +277,13 @@ class HomeActivity : Activity(), HomeScreen.Host {
      */
     private fun focusDockStart() {
         if (drawerOpen || overlays.isShowing) return
+        // Came back by touch (the Back button at the bottom of the screen, which leaves the phone
+        // in keypad mode): no highlight until a key is pressed, as after any other touch.
+        if (LastInput.byTouch()) {
+            startInDock = false
+            focusPark.requestFocus()
+            return
+        }
         // Until the window has focus again it can still be in touch mode from before, which
         // refuses the highlight; then it's tried again once it has (onWindowFocusChanged).
         startInDock = !homeScreen.focusDockStart()
@@ -321,6 +328,7 @@ class HomeActivity : Activity(), HomeScreen.Host {
         NotificationBadges.onChange = badgesChanged
         Updates.get(this).checkIfDue()
         offerSetup()
+        showWhatsNew()
     }
 
     /** Notifications come and go while the home screen shows; a burst redraws once. */
@@ -332,6 +340,21 @@ class HomeActivity : Activity(), HomeScreen.Host {
         home.removeCallbacks(redrawBadges)
         home.postDelayed(redrawBadges, 150)
         Unit
+    }
+
+    /** Once, the first time a new version opens after an update: it worked, and what's new. */
+    private fun showWhatsNew() {
+        if (!prefs.onboarded) return
+        val release = Updates.get(this).takeWhatsNew() ?: return
+        // Once the home screen has its size, which a sheet needs: just after an update it's starting afresh.
+        fun show(tries: Int) {
+            if (home.height == 0 || overlays.isShowing) {
+                if (tries > 0) home.postDelayed({ show(tries - 1) }, 150)
+                return
+            }
+            UpdateViews.showWhatsNew(this, palette, overlays, release)
+        }
+        home.post { show(20) }
     }
 
     /** The first time: the welcome. Permissions are asked for later, where they're needed. */
@@ -577,7 +600,7 @@ class HomeActivity : Activity(), HomeScreen.Host {
             search.post { findViewById<View>(R.id.search_bar).requestFocusFromTouch() }
         } else {
             search.requestFocus()
-            search.post { getSystemService(InputMethodManager::class.java).showSoftInput(search, InputMethodManager.SHOW_IMPLICIT) }
+            search.post { Ui.showKeyboard(search) }
         }
     }
 
@@ -1516,7 +1539,8 @@ class HomeActivity : Activity(), HomeScreen.Host {
     private fun appListMenu(anchor: View) = overlays.showMenu(null, listOf(
         MenuItem("Add category", R.drawable.ic_add) { newCategory(null) },
         MenuItem("Hidden apps", R.drawable.ic_visibility_off) { openHiddenApps() },
-        MenuItem("Settings", R.drawable.ic_settings) { startActivity(Intent(this, SettingsActivity::class.java)) },
+        MenuItem("Settings", R.drawable.ic_settings, badge = Updates.get(this).available != null) { startActivity(Intent(this, SettingsActivity::class.java)) },
+        MenuItem("Share Feather", R.drawable.ic_share) { openShare() },
     ), rectOf(anchor))
 
     private fun categoryMenu(c: Categories.Item, tab: View) {
@@ -1532,12 +1556,28 @@ class HomeActivity : Activity(), HomeScreen.Host {
                 }
             },
         )
-        val remove = MenuItem("Remove", R.drawable.ic_delete, danger = true) {
-            categories.delete(c.id)
-            if (category == c.id) category = null
-            updateResults()
-        }
+        val remove = MenuItem("Remove", R.drawable.ic_delete, danger = true) { confirmRemoveCategory(c) }
         overlays.showMenu(c.name, listOf(items, listOf(remove)), rectOf(tab), iconRes = c.iconRes)
+    }
+
+    /** Removing a category can't be undone, so it's asked first, as deleting a page is. */
+    private fun confirmRemoveCategory(c: Categories.Item) {
+        val p = palette
+        val column = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(Ui.SPACE_XL), 0, dp(Ui.SPACE_XL), dp(Ui.SPACE_L))
+            addView(TextView(this@HomeActivity).apply {
+                text = "Its apps will stay in the app list."
+                style(TextStyle.Body, p.textSecondary)
+            })
+            addView(Components.pillButton(this@HomeActivity, "Remove", p.danger, p.onAccent) {
+                overlays.dismiss()
+                categories.delete(c.id)
+                if (category == c.id) category = null
+                updateResults()
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)).apply { topMargin = dp(Ui.SPACE_L) })
+        }
+        overlays.showSheet("Remove ${c.name}?", column)
     }
 
     /** A grid of icons to pick from for a category. */
@@ -1681,6 +1721,7 @@ class HomeActivity : Activity(), HomeScreen.Host {
     // region Keys
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        LastInput.key(event)
         if (pinKey(event)) return true
         // OK held on the page opened its menu; letting go of it is part of that hold.
         if (homeScreen.heldOk && event.keyCode in listOf(KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER)) {
@@ -2156,8 +2197,12 @@ class HomeActivity : Activity(), HomeScreen.Host {
         MenuItem("Add widget", R.drawable.ic_widgets) { widgets.pick() },
         MenuItem("Pages", R.drawable.ic_grid) { PagesScreen(this, home, homeScreen, overlays) { palette }.open() },
         MenuItem("Wallpaper", R.drawable.ic_wallpaper) { startActivity(Intent(this, WallpaperActivity::class.java)) },
-        MenuItem("Settings", R.drawable.ic_settings) { startActivity(Intent(this, SettingsActivity::class.java)) },
+        MenuItem("Settings", R.drawable.ic_settings, badge = Updates.get(this).available != null) { startActivity(Intent(this, SettingsActivity::class.java)) },
+        MenuItem("Share Feather", R.drawable.ic_share) { openShare() },
     )
+
+    private fun openShare() =
+        startActivity(Intent(this, SettingsActivity::class.java).putExtra(SettingsActivity.EXTRA_PAGE, SettingsActivity.Page.SHARE.name))
 
     private fun appMenu(entry: AppEntry, row: View) {
         val hidden = entry.key in prefs.hidden

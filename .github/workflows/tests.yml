@@ -1,0 +1,36 @@
+# Runs the tests on every pull request and every change to main, so a red X shows on the pull
+# request before it's merged. They run on the computer, no phone needed (see CONTRIBUTING.md).
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v6
+      - run: ./gradlew test
+      # The full report, with every test's result, when something fails.
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-report
+          path: |
+            app/build/reports/tests
+            typing/build/reports/tests
+          retention-days: 14

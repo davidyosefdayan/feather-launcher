@@ -1,0 +1,21 @@
+# featherlauncher.com. Build and deploy: npm run deploy (astro build, then wrangler deploy).
+# The site is static files in dist/. The Worker only answers /download, which sends the
+# newest release APK from GitHub, so the link never needs changing.
+name = "feather-website"
+main = "worker.js"
+compatibility_date = "2026-11-01"
+workers_dev = true
+# The Worker answers on the domain itself (Cloudflare makes the DNS records and certificates).
+routes = [
+  { pattern = "featherlauncher.com", custom_domain = true },
+  { pattern = "www.featherlauncher.com", custom_domain = true },
+]
+
+[assets]
+directory = "./dist"
+binding = "ASSETS"
+not_found_handling = "404-page"
+run_worker_first = ["/download", "/download/*"]
+
+[vars]
+REPO = "davidyosefdayan/feather-launcher"

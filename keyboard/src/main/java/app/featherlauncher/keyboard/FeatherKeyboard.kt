@@ -71,9 +71,7 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
     private val clearVoiceMessage = Runnable { voiceMessage = null; showBar() }
 
     /** Back in apps that don't send it as a key press (see [BackKey]). */
-    private val backKey = BackKey(onPress = { delete() }, onHold = { holdBack() })
-    /** Back was held: the keyboard is going away, and Back is the app's again. */
-    private var leaving = false
+    private val backKey = BackKey(onDelete = { if (backDeletes()) delete() })
 
     /** Words to choose from after a word and a space, from what usually follows it. */
     private var nextWords: List<String> = emptyList()
@@ -106,6 +104,7 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
 
     override fun onCreate() {
         super.onCreate()
+        running = this
         settings = KeyboardSettings(this)
         language = settings.language
         composer = Composer(TypingData.predictor(this, language))
@@ -119,6 +118,7 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
         voice.stop()
         clipboard.close()
         backKey.unregister()
+        if (running === this) running = null
         main.removeCallbacksAndMessages(null)
         super.onDestroy()
     }
@@ -160,8 +160,10 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
     }
 
     /**
-     * Touching a text box asks for the keyboard outright; an app showing it on its own only
-     * suggests it, which phones with keys ignore, as Android does.
+     * On a phone with number keys, a text box reached with a finger gets the keys on the screen,
+     * and one reached with the keys gets only the bar, so the number keys type and the app isn't
+     * covered. When the launcher can't tell which was used last, a tap on the box (which asks
+     * for the keyboard outright) gets the keys, and a box an app selects by itself gets the bar.
      */
     override fun onShowInputRequested(flags: Int, configChange: Boolean): Boolean {
         if (showingForKeys) {
@@ -169,12 +171,9 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
             return true
         }
         val asked = flags and InputMethod.SHOW_EXPLICIT != 0
-        if (!hasKeypad || asked || !settings.keypadTyping) {
-            touchShown = true
-            refresh()
-            return true
-        }
-        return false
+        touchShown = !hasKeypad || !settings.keypadTyping || (host?.lastWasTouch() ?: asked)
+        refresh()
+        return true
     }
 
     /** Whether the keys are on the screen, rather than only the bar for typing with the number keys. */
@@ -242,7 +241,8 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
             search = emojiSearch?.toString(),
             found = emojiSearch?.let { foundEmoji(it.toString()) }.orEmpty(),
         ))
-        backKey.update(window, backDeletes())
+        deletesOnBack = backDeletes()
+        backKey.update(window, deletesOnBack)
     }
 
     /**
@@ -333,7 +333,6 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
 
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
         super.onStartInputView(info, restarting)
-        leaving = false
         if (!hasKeypad) touchShown = true
         refresh()
         // Back from allowing the microphone: start listening as asked.
@@ -345,12 +344,14 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
+        main.removeCallbacks(backRepeat)
         endVoice()
         finishTap()
         finishWord()
         emojiShown = false
         emojiSearch = null
         backKey.unregister()
+        deletesOnBack = false
         super.onFinishInputView(finishingInput)
     }
 
@@ -594,15 +595,22 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
             return true
         }
         when (keyCode) {
-            // With the number keys, Back deletes while there's something to delete, as on keypad
-            // phones; held, it goes back.
-            KeyEvent.KEYCODE_BACK -> if (backDeletes()) {
+            // On a phone with number keys, the Back key deletes while there's something to delete,
+            // as on keypad phones, with the keys on the screen too. Held, it keeps deleting; it
+            // stops when there's nothing left, and the next press goes back. Only on phones with
+            // number keys (see backDeletes): touch phones keep Back closing the keyboard. A keypad
+            // phone's Back key can't be told from Back on the screen: the M5's comes with no
+            // device and FLAG_VIRTUAL_HARD_KEY, as the navigation bar's does.
+            KeyEvent.KEYCODE_BACK -> {
                 if (event.repeatCount == 0) {
-                    event.startTracking()
-                    tracked += keyCode
-                    held -= keyCode
+                    if (!backDeletes()) return super.onKeyDown(keyCode, event)
+                    used += keyCode
+                    delete()
+                    // Timed here: the M5's Back doesn't repeat while it's held.
+                    main.removeCallbacks(backRepeat)
+                    main.postDelayed(backRepeat, BackKey.HOLD_MS)
                 }
-                return true
+                if (keyCode in used) return true
             }
             KeyEvent.KEYCODE_DEL -> {
                 if (composer.isEmpty && tapKey == -1 && lastCorrection == null && ic.getTextBeforeCursor(1, 0).isNullOrEmpty() && ic.getSelectedText(0).isNullOrEmpty()) {
@@ -623,7 +631,15 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
             }
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> if (!composer.isEmpty || tapKey != -1) {
                 finishTap()
-                finishWord()
+                val isWord = !composer.isEmpty && !composer.isSymbols
+                val word = finishWord()
+                // A word chosen with OK gets its space, as one chosen from the bar does.
+                if (isWord && word != null) {
+                    currentInputConnection?.commitText(" ", 1)
+                    autoSpace = true
+                    nextWords = if (learning) composer.predictor.next(word, 6) else emptyList()
+                    showBar()
+                }
                 updateShift()
                 used += keyCode
                 return true
@@ -639,10 +655,6 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
     override fun onKeyLongPress(keyCode: Int, event: KeyEvent): Boolean {
         if (keyCode !in tracked) return super.onKeyLongPress(keyCode, event)
         held += keyCode
-        if (keyCode == KeyEvent.KEYCODE_BACK) {
-            holdBack()
-            return true
-        }
         // The app's shortcut for holding the key comes first; without one, the keyboard's own.
         // Not in a password or number box, where a held number is always meant as the number.
         if (!numbersOnly && !password && host?.onKeyHeld(this, keyCode, currentInputEditorInfo?.packageName) == true) return true
@@ -660,31 +672,40 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
         return true
     }
 
+    /** Back held while it deletes: another letter every [BackKey.REPEAT_MS] until it's let go. */
+    private val backRepeat: Runnable = object : Runnable {
+        override fun run() {
+            if (KeyEvent.KEYCODE_BACK !in used || !backDeletes()) return
+            delete()
+            main.postDelayed(this, BackKey.REPEAT_MS)
+        }
+    }
+
     override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_BACK) main.removeCallbacks(backRepeat)
         if (used.remove(keyCode)) return true
         if (!tracked.remove(keyCode)) return super.onKeyUp(keyCode, event)
         if (held.remove(keyCode)) return true
         if (event.isCanceled) return true
-        if (keyCode == KeyEvent.KEYCODE_BACK) delete() else press(keyCode)
+        press(keyCode)
         return true
     }
 
     /**
-     * Back held while typing: the keyboard goes away and the app goes back, as if the box were
-     * empty. Hidden first, or going back would only hide it.
+     * Back pressed, as Feather's key service saw it: deletes if there's something to delete.
+     * Phones like the M5 keep Back themselves and only pass it on once it's let go (held, it opens
+     * Recent apps), so the service takes it first and times the hold.
      */
-    private fun holdBack() {
-        leaving = true
-        finishTap()
-        finishWord()
-        backKey.unregister()
-        requestHideSelf(0)
-        main.postDelayed({ host?.goBack(this) }, 150)
+    fun deleteForBack(): Boolean {
+        if (!backDeletes()) return false
+        endVoice()
+        delete()
+        return true
     }
 
-    /** Whether Back deletes: typing with the number keys, with something to delete. */
+    /** Whether Back deletes: on a phone with number keys, with something to delete. */
     private fun backDeletes(): Boolean {
-        if (leaving || !isInputViewShown || keysOnScreen()) return false
+        if (!isInputViewShown || !hasKeypad) return false
         val ic = currentInputConnection ?: return false
         return !composer.isEmpty || tapKey != -1 || !ic.getTextBeforeCursor(1, 0).isNullOrEmpty() || !ic.getSelectedText(0).isNullOrEmpty()
     }
@@ -1130,6 +1151,14 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
 
         /** Whether Feather's keyboard is typing in a text box right now. */
         @Volatile var typing = false
+            private set
+
+        /** The keyboard while it's running, for Feather's key service. */
+        @Volatile var running: FeatherKeyboard? = null
+            private set
+
+        /** Whether the Back key deletes right now: there's something to delete (see [backDeletes]). */
+        @Volatile var deletesOnBack = false
             private set
 
         private const val TAP_TIMEOUT = 900L

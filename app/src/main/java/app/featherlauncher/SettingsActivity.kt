@@ -37,8 +37,25 @@ class SettingsActivity : Activity() {
     enum class Page(val title: String) {
         MAIN("Settings"), APPEARANCE("Appearance"), HOME("Home screen"), GRID("App grid"), APP_LIST("App list"), CALENDAR("Calendar and times"), KEYS("Gestures and keys"), SEARCH("Search"),
         LIMITS("App limits"), LIMIT("App limit"), NOTIFICATIONS("Notifications"), HIDDEN("Hidden apps"), SHORTCUT("Shortcut"),
-        FILTER("Filter"), NOTIFICATION_HISTORY("Hidden notifications"), KEYBOARD("Keyboard"), WORDS("Your words"), FEEDBACK("Send feedback"), SHARE("Share Feather"),
+        FILTER("Filter"), NOTIFICATION_HISTORY("Hidden notifications"), KEYBOARD("Keyboard"), WORDS("Your words"), FEEDBACK("Send feedback"),
+        FIND(SettingsSearch.HINT),
+        PERMISSIONS("Permissions"),
+        SHARE("Share Feather"),
     }
+
+    /** What's typed in Search settings, kept while the page is drawn again. */
+    internal var findQuery = ""
+    /** Search settings was opened from the keypad: the keys type into it, with no on-screen keyboard. */
+    internal var findFromKeypad = false
+    /** The setting last opened from Search settings, which has the keypad's highlight on coming back. */
+    internal var findPicked: String? = null
+    /** The page a setting was opened on from Search settings: Back there goes back to the results. */
+    private var findOpened: Page? = null
+    /** Opened from Smart Search to a page behind the hidden apps PIN: asked once the page is up. */
+    private var askPinFor: SettingsIndex.Entry? = null
+    /** The setting to show once its page is drawn. */
+    private var showing: SettingsIndex.Entry? = null
+    internal val insetTop get() = insets.top
 
     /** The notification filter open in its editor, and whether it's a new one. */
     internal var filterDraft: NotificationFilter? = null
@@ -61,6 +78,7 @@ class SettingsActivity : Activity() {
     internal var keyCapture: ((List<Int>) -> Unit)? = null
         set(value) {
             field = value
+            LauncherService.captureKeys = if (value != null) ::captureKey else null
             // Android 16 and newer hand Back to back handlers, not as a key; while a key is being
             // chosen, this one takes it so Back can be chosen too (on a phone without a power
             // button, double pressing it can lock the screen). Older Android sends Back as a key,
@@ -111,6 +129,9 @@ class SettingsActivity : Activity() {
 
     internal fun open(next: Page) {
         scrolls[current] = scroll.scrollY
+        if (current == Page.FIND && next != Page.FIND) getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+            .hideSoftInputFromWindow(root.windowToken, 0)
+        if (next == Page.FIND) findOpened = null
         // Going back up returns to where that page was scrolled; a page opened afresh starts at the top.
         if (next == Page.MAIN) scrolls.keys.retainAll(setOf(Page.MAIN))
         if (next == Page.SHORTCUT || next == Page.FILTER || next == Page.NOTIFICATION_HISTORY) scrolls.remove(next)
@@ -126,6 +147,17 @@ class SettingsActivity : Activity() {
         repo = Launcher.repo(this)
         // Opened straight to one page (from the clock's menu, say); Back then closes Settings.
         intent.getStringExtra(EXTRA_PAGE)?.let { name -> Page.entries.firstOrNull { it.name == name }?.let { current = it; openedDirectly = true } }
+        // Opened from Smart Search: the setting picked, on its page. Hidden apps ask for their PIN first.
+        intent.getStringExtra(EXTRA_SETTING)?.let(SettingsIndex::find)?.let { entry ->
+            openedDirectly = true
+            val page = entry.page ?: Page.MAIN
+            if (page == Page.HIDDEN && prefs.hiddenPin != null) askPinFor = entry
+            else {
+                current = page
+                if (!entry.isPage) showing = entry
+                if (page == Page.FEEDBACK) feedbackFocus = true
+            }
+        }
         // Holding a number with no shortcut opens a new one for it; leaving goes back home.
         intent.getIntExtra(EXTRA_HOLD_KEY, 0).takeIf { it != 0 }?.let { key ->
             draft = ShortcutDraft(key, press = Press.LONG)
@@ -154,6 +186,7 @@ class SettingsActivity : Activity() {
         // The page is first drawn once the system bars' insets arrive, just before the first frame;
         // building it here too would only be thrown away.
         root.post { if (!::content.isInitialized) build() }
+        askPinFor?.let { entry -> root.post { openSetting(entry) } }
         if (intent.getBooleanExtra(EXTRA_UPDATE, false)) root.post { updatesSheet() }
     }
 
@@ -178,10 +211,7 @@ class SettingsActivity : Activity() {
         // Default home app may have been changed in system settings. Not on opening, when it was just built.
         if (resumed && ::content.isInitialized) build()
         resumed = true
-        if (installWhenAllowed) {
-            installWhenAllowed = false
-            if (packageManager.canRequestPackageInstalls()) root.post { updatesSheet(installNow = true) }
-        }
+        if (Updates.get(this).takeInstallPermission()) root.post { updatesSheet(installNow = true) }
     }
 
     /** Draws the whole page from the current settings; called again after every change. */
@@ -197,7 +227,7 @@ class SettingsActivity : Activity() {
         )
 
         val page = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val header = header(p)
+        val header = if (current == Page.FIND) SettingsSearch(this).header(p) else header(p)
         topBar = header
         page.addView(header)
         val tint = Ui.scrollTint(header, p.surface, p.surfaceScrolled)
@@ -232,6 +262,8 @@ class SettingsActivity : Activity() {
             Page.KEYBOARD -> KeyboardPage(this).build(p)
             Page.WORDS -> KeyboardPage(this).buildWords(p)
             Page.FEEDBACK -> FeedbackSettings(this).build(p)
+            Page.FIND -> SettingsSearch(this).build(p)
+            Page.PERMISSIONS -> permissions(p)
             Page.SHARE -> ShareFeather(this).build(p)
         }
         // Back where it was before the first frame shows, so the rebuilt page doesn't flash at the top.
@@ -243,6 +275,34 @@ class SettingsActivity : Activity() {
                 return true
             }
         })
+        showing?.let {
+            showing = null
+            SettingsSearch(this).show(it, p)
+        }
+    }
+
+    /** Opens Search settings with [typed] in it. */
+    internal fun openFind(typed: String, fromKeypad: Boolean) {
+        findQuery = typed
+        findFromKeypad = fromKeypad
+        findPicked = null
+        open(Page.FIND)
+    }
+
+    /**
+     * Opens the page [entry] is on and shows it there. Hidden apps ask for their PIN first.
+     * [fromFind]: from Search settings, where Back comes back to.
+     */
+    internal fun openSetting(entry: SettingsIndex.Entry, fromFind: Boolean = false) {
+        val page = entry.page ?: return startSafely(Intent(this, WallpaperActivity::class.java))
+        val go = {
+            findOpened = if (fromFind) page else null
+            if (!entry.isPage) showing = entry
+            if (page == Page.FEEDBACK) feedbackFocus = true
+            open(page)
+        }
+        if (page == Page.HIDDEN && prefs.hiddenPin != null) PinPad.ask(this, palette, overlays, prefs.hiddenPin!!, "To change hidden apps") { go() }
+        else go()
     }
 
     private lateinit var topBar: LinearLayout
@@ -277,6 +337,9 @@ class SettingsActivity : Activity() {
     /** Back: takes a digit off the PIN pad, or closes what's open, or goes back a page. */
     private fun onBack() {
         if (PinPad.active?.takeIf { overlays.isShowing }?.back() == true) return
+        // On the search page from the keypad, Back takes off the last letter, as in Smart Search.
+        if (!overlays.isShowing && current == Page.FIND && findFromKeypad && findQuery.isNotEmpty() &&
+            SettingsSearch(this).type(null, delete = true)) return
         if (!overlays.dismiss()) back()
     }
 
@@ -286,10 +349,16 @@ class SettingsActivity : Activity() {
         if (openedDirectly) finish() else open(Page.KEYS)
     }
 
-    private fun back() {
-        if (openedDirectly && current != Page.SHORTCUT && current != Page.FILTER) return finish()
+    internal fun back() {
+        // Back from a setting opened from Search settings goes back to the results.
+        val up = if (current == findOpened) Page.FIND else Page.MAIN
+        if (openedDirectly && current != Page.SHORTCUT && current != Page.FILTER && current != Page.FIND && up != Page.FIND) return finish()
         when (current) {
-            Page.MAIN -> finish()
+            Page.MAIN -> if (up == Page.FIND) open(Page.FIND) else finish()
+            Page.FIND -> {
+                findQuery = ""
+                open(Page.MAIN)
+            }
             // Leaving the editor without saving drops the changes: asked first, if there are any.
             Page.SHORTCUT -> {
                 val leave = ::closeEditor
@@ -317,7 +386,7 @@ class SettingsActivity : Activity() {
             Page.FEEDBACK -> {
                 val leave = {
                     feedbackDraft = ""
-                    open(Page.MAIN)
+                    open(up)
                 }
                 if (feedbackDraft.isNotBlank()) confirm("Discard feedback?", "Your message won't be sent.", "Discard", "Keep editing", leave)
                 else leave()
@@ -327,7 +396,7 @@ class SettingsActivity : Activity() {
                 open(Page.HOME)
             }
             Page.WORDS -> open(Page.KEYBOARD)
-            else -> open(Page.MAIN)
+            else -> open(up)
         }
     }
 
@@ -353,28 +422,33 @@ class SettingsActivity : Activity() {
 
     /** The main page: one row per area, each showing what it's set to, opening its own page. */
     private fun main(p: Palette) {
+        content.addView(SettingsSearch(this).bar(p))
         // Only being the home screen is offered here; everything else is asked for on the page
         // of the feature that needs it, when it's turned on.
         if (!Setup.isHome(this)) {
             content.addView(spacer())
             content.addView(Components.group(this, p, listOf(Setup.row(this, p, Setup.HOME))))
         }
+        Updates.get(this).available?.let { release ->
+            content.addView(spacer())
+            content.addView(updateCard(p, release))
+        }
         val limitsOn = AppLimits.get(this).limits.filter { it.enabled }
         val hiddenCount = prefs.hidden.size
         val keyCount = KeyShortcuts.get(this).list.size
         content.addView(spacer())
         content.addView(Components.group(this, p, listOf(
-            pageRow(p, R.drawable.ic_palette, Page.APPEARANCE,
+            pageRow(p, Page.APPEARANCE,
                 "${prefs.themeMode.label} · ${if (prefs.accentColor == 0) "Match wallpaper" else accentName()}"),
             // A page of its own, next to Appearance, as on Pixel, Samsung and iPhone.
-            Components.row(this, p, R.drawable.ic_wallpaper, "Wallpaper", subtitle = CurrentWallpaper.name(this),
+            Components.row(this, p, SettingsIndex.iconOf(null), "Wallpaper", subtitle = CurrentWallpaper.name(this),
                 chevron = true, inset = Ui.SPACE_L) {
                 startActivity(Intent(this, WallpaperActivity::class.java))
             },
-            pageRow(p, R.drawable.ic_home, Page.HOME, prefs.homeSize.label + if (prefs.showDock) "" else " · Dock off"),
-            pageRow(p, R.drawable.ic_app_list, Page.APP_LIST,
+            pageRow(p, Page.HOME, prefs.homeSize.label + if (prefs.showDock) "" else " · Dock off"),
+            pageRow(p, Page.APP_LIST,
                 "${if (prefs.drawerCategories) "Categories" else "All apps"} · ${if (prefs.drawerGrid) "Grid" else "List"}"),
-            pageRow(p, R.drawable.ic_calendar, Page.CALENDAR, listOfNotNull(
+            pageRow(p, Page.CALENDAR, listOfNotNull(
                 prefs.chosenPlace?.name ?: "Current location",
                 prefs.secondCalendar.takeIf { it != SecondCalendar.NONE }?.let { "${it.label} date" },
                 if (prefs.dailyZmanim) "Zmanim" else "Sunrise and sunset",
@@ -382,42 +456,86 @@ class SettingsActivity : Activity() {
         )))
         content.addView(spacer())
         content.addView(Components.group(this, p, listOf(
-            pageRow(p, R.drawable.ic_keyboard, Page.KEYS,
+            pageRow(p, Page.KEYS,
                 "Swipe down for ${if (prefs.swipeDownSearch) "Smart Search" else "notifications"}" +
                     when (keyCount) { 0 -> ""; 1 -> " · 1 shortcut"; else -> " · $keyCount shortcuts" }),
-            pageRow(p, R.drawable.ic_text_fields, Page.KEYBOARD, when {
+            pageRow(p, Page.KEYBOARD, when {
                 !app.featherlauncher.keyboard.KeyboardSettings.isEnabled(this) -> "Off"
                 !app.featherlauncher.keyboard.KeyboardSettings.isSelected(this) -> "Not in use"
                 else -> app.featherlauncher.keyboard.KeyboardSettings(this).languages.joinToString(", ") { it.englishName }
             }),
-            pageRow(p, R.drawable.ic_search, Page.SEARCH, SearchSection.entries.filter { prefs.searchShows(it) }.let { on ->
+            pageRow(p, Page.SEARCH, SearchSection.entries.filter { prefs.searchShows(it) }.let { on ->
                 when (on.size) { SearchSection.entries.size -> "All results"; 0 -> "Off"; else -> on.joinToString(", ") { it.title } }
             }),
-            pageRow(p, R.drawable.ic_hourglass, Page.LIMITS,
+            pageRow(p, Page.LIMITS,
                 if (limitsOn.isEmpty()) "Off" else limitsOn.joinToString(", ") { it.name }),
-            pageRow(p, R.drawable.ic_notification, Page.NOTIFICATIONS, NotificationFilters.get(this).filters.count { it.enabled }.let {
+            pageRow(p, Page.NOTIFICATIONS, NotificationFilters.get(this).filters.count { it.enabled }.let {
                 if (it == 0) "No filters" else if (it == 1) "1 filter" else "$it filters"
             }),
-            pageRow(p, R.drawable.ic_visibility_off, Page.HIDDEN,
+            pageRow(p, Page.HIDDEN,
                 (if (hiddenCount == 0) "None" else "$hiddenCount apps") + if (prefs.hiddenPin != null) " · PIN on" else ""),
         )))
         system(p)
+        content.addView(Components.logo(this, p, 30).apply {
+            (layoutParams as LinearLayout.LayoutParams).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = dp(Ui.SPACE_XL) }
+        })
         content.addView(TextView(this).apply {
-            text = "${getString(R.string.app_name)} ${packageManager.getPackageInfo(packageName, 0).versionName}"
+            text = "Version ${packageManager.getPackageInfo(packageName, 0).versionName}"
             style(TextStyle.Caption, p.textTertiary)
             gravity = Gravity.CENTER
-            setPadding(0, dp(Ui.SPACE_XL), 0, 0)
+            setPadding(0, dp(Ui.SPACE_S), 0, 0)
         })
     }
 
-    private fun pageRow(p: Palette, icon: Int, page: Page, summary: String) =
-        Components.row(this, p, icon, page.title, subtitle = summary, chevron = true, inset = Ui.SPACE_L) {
+    /**
+     * At the top of Settings while an update is waiting, like the phone's own "System update
+     * available": the icon, the version, and Update, which starts it straight away.
+     */
+    private fun updateCard(p: Palette, release: Updates.Release): View = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        background = Ui.rounded(this@SettingsActivity, p.accentSurface, Components.GROUP_RADIUS)
+        foreground = Ui.pressable(this@SettingsActivity, Components.GROUP_RADIUS)
+        setPadding(dp(Ui.SPACE_L), dp(Ui.SPACE_L), dp(Ui.SPACE_L), dp(Ui.SPACE_L))
+        isFocusable = true
+        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            setMargins(dp(Ui.SPACE_L), 0, dp(Ui.SPACE_L), 0)
+        }
+        addView(android.widget.ImageView(this@SettingsActivity).apply {
+            setImageDrawable(getDrawable(R.mipmap.ic_launcher))
+            clipToOutline = true
+            background = Ui.rounded(this@SettingsActivity, 0, 12)
+        }, LinearLayout.LayoutParams(dp(44), dp(44)))
+        addView(LinearLayout(this@SettingsActivity).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(TextView(this@SettingsActivity).apply {
+                text = "Update available"
+                style(TextStyle.Label, p.text)
+            })
+            addView(TextView(this@SettingsActivity).apply {
+                text = "Feather Launcher ${release.version}"
+                style(TextStyle.Secondary, p.textSecondary)
+                setPadding(0, dp(2), 0, 0)
+            })
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+            marginStart = dp(Ui.SPACE_M)
+            marginEnd = dp(Ui.SPACE_S)
+        })
+        addView(Components.pillButton(this@SettingsActivity, "Update", p.accent, p.onAccent) { updatesSheet(installNow = true) }.apply {
+            isFocusable = false
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40)))
+        setOnClickListener { updatesSheet() }
+    }
+
+    private fun pageRow(p: Palette, page: Page, summary: String) =
+        Components.row(this, p, SettingsIndex.iconOf(page), page.title, subtitle = summary, chevron = true, inset = Ui.SPACE_L) {
             if (page == Page.HIDDEN && prefs.hiddenPin != null) PinPad.ask(this, palette, overlays, prefs.hiddenPin!!, "To change hidden apps") { open(page) }
             else open(page)
         }
 
     internal fun heading(p: Palette, text: String) = TextView(this).apply {
         this.text = text
+        tag = HEADING
         style(TextStyle.Title, p.text)
         setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 17f)
         setPadding(dp(Ui.SPACE_XL), dp(Ui.SPACE_XL), dp(Ui.SPACE_XL), 0)
@@ -672,6 +790,27 @@ class SettingsActivity : Activity() {
             "Search learns which results you pick after typing, to show them first and as the Top match. This stays on your phone."))
     }
 
+    /**
+     * Everything Feather can ask for, in one place: being the home app, which it needs, then each
+     * feature's permission, allowed or not, as the phone's own App permissions page splits them.
+     */
+    private fun permissions(p: Palette) {
+        content.addView(spacer())
+        content.addView(Components.group(this, p, listOf(
+            if (Setup.HOME.done(this)) Setup.allowedRow(this, p, Setup.HOME) else Setup.row(this, p, Setup.HOME))))
+        val (allowed, notAllowed) = (Setup.items - Setup.HOME).partition { it.done(this) }
+        if (notAllowed.isNotEmpty()) {
+            content.addView(heading(p, "Not allowed"))
+            content.addView(spacer())
+            content.addView(Components.group(this, p, notAllowed.map { Setup.row(this, p, it) }))
+        }
+        if (allowed.isNotEmpty()) {
+            content.addView(heading(p, "Allowed"))
+            content.addView(spacer())
+            content.addView(Components.group(this, p, allowed.map { Setup.allowedRow(this, p, it) }))
+        }
+    }
+
     /** Hidden apps, listed here so they can be brought back, and the PIN that guards them. */
     private fun hidden(p: Palette) {
         content.addView(spacer())
@@ -696,144 +835,192 @@ class SettingsActivity : Activity() {
         content.addView(Components.footnote(this, p, "Hidden apps stay out of the app list and search. Open them from the app list's menu."))
     }
 
-    private val SHARE_AS_SHEET = true
-
+    /**
+     * The app itself: backup, updates, what it's allowed, and the phone's settings; then help.
+     * Being the home app is on the Permissions page (and at the top of Settings while it isn't).
+     */
     private fun system(p: Palette) {
         content.addView(spacer())
-        val isDefault = packageManager.resolveActivity(
-            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), PackageManager.MATCH_DEFAULT_ONLY,
-        )?.activityInfo?.packageName == packageName
         content.addView(Components.group(this, p, listOf(
-            Components.row(this, p, R.drawable.ic_home, "Default home app",
-                if (isDefault) getString(R.string.app_name) else "Another app", chevron = true, inset = Ui.SPACE_L) {
-                startSafely(Intent(Settings.ACTION_HOME_SETTINGS))
-            },
-            Components.row(this, p, R.drawable.ic_history, "Backup and restore", chevron = true, inset = Ui.SPACE_L) { backupSheet() },
+            Components.row(this, p, SettingsIndex.iconOf(Page.MAIN, "backup"), "Backup and restore", chevron = true, inset = Ui.SPACE_L) { backupSheet() },
             Updates.get(this).available.let { release ->
-                Components.row(this, p, R.drawable.ic_arrow_downward, "Updates",
-                    if (release != null) "${release.version} available" else "Version ${Updates.get(this).currentVersion}",
-                    chevron = true, inset = Ui.SPACE_L) { updatesSheet() }
+                Components.row(this, p, SettingsIndex.iconOf(Page.MAIN, "updates"), "Updates",
+                    // Where updates stand; the version itself is under the logo at the bottom.
+                    when {
+                        release != null -> "${release.version} available"
+                        Updates.get(this).lastChecked > 0 -> "Up to date"
+                        else -> null
+                    },
+                    chevron = true, inset = Ui.SPACE_L, trailing = release?.let { Components.dot(this, p.accent) }) { updatesSheet() }
             },
-            Components.row(this, p, R.drawable.ic_settings, "Phone settings", chevron = true, inset = Ui.SPACE_L) {
+            Components.row(this, p, SettingsIndex.iconOf(Page.PERMISSIONS), "Permissions", subtitle = Setup.summary(this),
+                chevron = true, inset = Ui.SPACE_L) { open(Page.PERMISSIONS) },
+            Components.row(this, p, SettingsIndex.iconOf(Page.MAIN, "phone_settings"), "Phone settings", chevron = true, inset = Ui.SPACE_L) {
                 startSafely(Intent(Settings.ACTION_SETTINGS))
             },
-            Components.row(this, p, R.drawable.ic_message, "Send feedback", chevron = true, inset = Ui.SPACE_L) {
+        )))
+        content.addView(spacer())
+        content.addView(Components.group(this, p, listOf(
+            Components.row(this, p, SettingsIndex.iconOf(Page.MAIN, "setup"), "Run setup again", chevron = true, inset = Ui.SPACE_L) {
+                OnboardingActivity.start(this)
+            },
+            Components.row(this, p, SettingsIndex.iconOf(Page.FEEDBACK), "Send feedback", chevron = true, inset = Ui.SPACE_L) {
                 feedbackFocus = true
                 open(Page.FEEDBACK)
             },
-            Components.row(this, p, R.drawable.ic_share, "Share Feather", chevron = true, inset = Ui.SPACE_L) {
-                if (SHARE_AS_SHEET) ShareFeather(this).sheet(palette) else open(Page.SHARE)
+            Components.row(this, p, SettingsIndex.iconOf(Page.SHARE), "Share Feather", chevron = true, inset = Ui.SPACE_L) {
+                open(Page.SHARE)
             },
         )))
     }
 
-    /**
-     * The newest version and what's new in it, with a button to install it; or, when this is the
-     * newest one known, a button to check again.
-     */
-    /** Sent to Android's "install unknown apps" switch; coming back carries on with the install. */
-    private var installWhenAllowed = false
+    /** Asked for notifications from the Updates sheet: it opens again once that's answered. */
+    private var reopenUpdates = false
 
+    /** Stops the open Updates sheet following the download, once it closes. */
+    private var unwatchUpdate: (() -> Unit)? = null
+
+    /**
+     * The newest version and what's new in it, with a button to update; or, when this is the
+     * newest one known, when it was last checked and a button to check again.
+     */
     private fun updatesSheet(installNow: Boolean = false) {
         val p = palette
         val updates = Updates.get(this)
         val release = updates.available
-        val status = TextView(this).apply {
-            style(TextStyle.Secondary, p.textSecondary)
-            setPadding(dp(Ui.SPACE_XL), 0, dp(Ui.SPACE_XL), dp(Ui.SPACE_M))
-            visibility = View.GONE
-        }
-        fun say(text: String) {
-            status.text = text
-            status.visibility = View.VISIBLE
-        }
         val column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(0, 0, 0, dp(Ui.SPACE_M))
+            setPadding(0, 0, 0, dp(Ui.SPACE_L))
         }
         if (updates.isDev) {
+            column.addView(UpdateViews.header(this, p, "Feather Dev ${updates.currentVersion}", "A test build"))
             column.addView(TextView(this).apply {
-                text = "This is Feather Dev, a test build. It doesn't update itself: install a newer Dev build over it."
+                text = "Feather Dev doesn't update itself. To get a newer test build, install it over this one."
                 style(TextStyle.Body, p.text)
                 setPadding(dp(Ui.SPACE_XL), 0, dp(Ui.SPACE_XL), dp(Ui.SPACE_L))
             })
-            overlays.showSheet("Updates", column)
+            overlays.showSheet(null, column)
             return
         }
-        fun check() {
-            say("Checking…")
-            updates.check { ok ->
-                when {
-                    !ok -> say("Couldn't check. Make sure you're online and try again.")
-                    updates.available == null && release == null -> say("You have the newest version.")
-                    else -> {
-                        overlays.dismiss()
-                        build()
-                        updatesSheet()
+        fun betaSwitch(after: () -> Unit) {
+            column.addView(Components.toggleRow(this, p, 0, "Get beta updates", updates.betas) {
+                updates.betas = it
+                after()
+            }.apply { setPadding(dp(Ui.SPACE_XL), 0, dp(Ui.SPACE_L), 0) })
+            column.addView(Components.footnote(this, p, "Betas are test builds of what's coming next, made after every change. They can have bugs.").apply {
+                setPadding(dp(Ui.SPACE_XL), 0, dp(Ui.SPACE_XL), dp(Ui.SPACE_S))
+            })
+        }
+        if (release == null) {
+            val header = UpdateViews.header(this, p, "Feather Launcher ${updates.currentVersion}", "You have the newest version")
+            column.addView(header)
+            val checked = TextView(this).apply {
+                style(TextStyle.Secondary, p.textTertiary)
+                setPadding(dp(Ui.SPACE_XL), 0, dp(Ui.SPACE_XL), dp(Ui.SPACE_M))
+            }
+            fun showChecked() {
+                val at = updates.lastChecked
+                checked.text = if (at == 0L) "Feather Launcher checks for updates once a day." else "Last checked " + whenChecked(at)
+            }
+            showChecked()
+            column.addView(checked)
+            // Android 13 and newer only show the update notification once it's allowed.
+            Setup.UPDATE_NOTIFICATIONS?.takeIf { !it.done(this) }?.let { item ->
+                column.addView(Components.group(this, p, listOf(Setup.row(this, p, item) { reopenUpdates = true })).apply {
+                    (layoutParams as LinearLayout.LayoutParams).bottomMargin = dp(Ui.SPACE_S)
+                })
+            }
+            lateinit var check: () -> Unit
+            betaSwitch { check() }
+            val button = Components.pillButton(this, "Check for updates", p.accent, p.onAccent) { check() }.apply {
+                setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 16f)
+            }
+            check = {
+                UpdateViews.setSubtitle(header, "Checking…", p.textSecondary)
+                updates.check { ok ->
+                    when {
+                        !ok -> UpdateViews.setSubtitle(header, "Couldn't check. Make sure you're online and try again.", p.danger)
+                        updates.available == null -> {
+                            UpdateViews.setSubtitle(header, "You have the newest version", p.textSecondary)
+                            showChecked()
+                        }
+                        else -> {
+                            overlays.dismiss()
+                            build()
+                            updatesSheet()
+                        }
                     }
                 }
             }
-        }
-        fun addBetaSwitch() {
-            column.addView(Components.toggleRow(this, p, R.drawable.ic_set_code, "Get beta updates", updates.betas) {
-                updates.betas = it
-                check()
-            })
-            column.addView(Components.footnote(this, p,
-                "Betas are test builds of what's coming next, made after every change. They can have bugs."))
-        }
-        if (release == null) {
-            column.addView(TextView(this).apply {
-                text = "You have version ${updates.currentVersion}."
-                style(TextStyle.Body, p.text)
-                setPadding(dp(Ui.SPACE_XL), 0, dp(Ui.SPACE_XL), dp(Ui.SPACE_M))
-            })
-            column.addView(status)
-            column.addView(Components.row(this, p, R.drawable.ic_refresh, "Check for updates", color = p.accent) { check() })
-            addBetaSwitch()
-            overlays.showSheet("Updates", column)
+            column.addView(button, UpdateViews.buttonParams(this))
+            overlays.showSheet(null, column)
+            column.post { button.requestFocus() }
             return
         }
-        // Long notes scroll in their own space, so all of them can be read and the button below
-        // always fits.
-        val notesHeight = resources.displayMetrics.heightPixels * 45 / 100
-        val notes = object : ScrollView(this) {
-            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) =
-                super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(notesHeight, MeasureSpec.AT_MOST))
-        }.apply {
-            isVerticalScrollBarEnabled = false
-            isVerticalFadingEdgeEnabled = true
-            setFadingEdgeLength(dp(Ui.SPACE_XL))
-            addView(TextView(this@SettingsActivity).apply {
-                text = release.notes.ifBlank { "A new version of Feather Launcher." }
-                style(TextStyle.Body, p.text)
-                setPadding(dp(Ui.SPACE_XL), 0, dp(Ui.SPACE_XL), dp(Ui.SPACE_M))
-            })
-        }
+
+        val size = if (release.size > 0) " · " + UpdateViews.size(release.size) else ""
+        column.addView(UpdateViews.header(this, p, "Feather Launcher ${release.version}", "Update available$size"))
+        column.addView(UpdateViews.sectionTitle(this, p,
+            if (release.history.size > 1) "What's new since ${updates.currentVersion}" else "What's new"))
+        val notes = UpdateViews.scrollingNotes(this, p, release.history, resources.displayMetrics.heightPixels * 40 / 100)
         column.addView(notes)
-        column.addView(status)
-        lateinit var installRow: View
+        // Before the first update, what Android is about to ask; afterwards, why it stopped.
+        val hint = UpdateViews.hint(this, p, R.drawable.ic_info,
+            "Android will ask you to allow Feather Launcher to install apps. Turn on Allow from this source, then go back.")
+        column.addView(hint)
+        fun showHint(state: Updates.State) {
+            val failed = state as? Updates.State.Failed
+            hint.visibility = if (failed != null || !packageManager.canRequestPackageInstalls()) View.VISIBLE else View.GONE
+            (hint as LinearLayout).getChildAt(0).let { (it as ImageView).imageTintList = android.content.res.ColorStateList.valueOf(if (failed != null) p.danger else p.textSecondary) }
+            hint.findViewWithTag<TextView>(UpdateViews.HINT).apply {
+                text = failed?.reason ?: "Android will ask you to allow Feather Launcher to install apps. Turn on Allow from this source, then go back."
+                setTextColor(if (failed != null) p.danger else p.textSecondary)
+            }
+        }
+        // A beta can be turned off from the sheet that offers it.
+        if (release.code > 0) betaSwitch {
+            overlays.dismiss()
+            updates.check { build() }
+        }
         fun install() {
             if (updates.busy) return
             // Android asks once whether Feather Launcher may install apps.
             if (!packageManager.canRequestPackageInstalls()) {
-                installWhenAllowed = true
+                updates.waitForInstallPermission()
                 startSafely(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, android.net.Uri.parse("package:$packageName")))
                 return
             }
-            // The progress takes the button's place while it downloads; it comes back to try again.
-            installRow.visibility = View.GONE
-            say("Downloading…")
-            updates.install(release, progress = { say("Downloading… $it%") }, failed = {
-                say(it)
-                installRow.visibility = View.VISIBLE
-            })
+            // After a failed try, the release is looked up again first, in case its file changed.
+            if (updates.state is Updates.State.Failed) updates.check { updates.install(updates.available ?: release) }
+            else updates.install(release)
         }
-        installRow = Components.row(this, p, R.drawable.ic_arrow_downward, "Install ${release.version}", color = p.accent) { install() }
-        column.addView(installRow)
-        addBetaSwitch()
-        overlays.showSheet("Feather Launcher ${release.version}", column, scrollable = notes)
+        val button = UpdateViews.Button(this, p, "Update") { install() }
+        column.addView(button, UpdateViews.buttonParams(this))
+        showHint(updates.state)
+        unwatchUpdate?.invoke()
+        unwatchUpdate = updates.watch { state ->
+            button.show(state)
+            showHint(state)
+        }
+        overlays.showSheet(null, column, scrollable = notes) {
+            unwatchUpdate?.invoke()
+            unwatchUpdate = null
+        }
+        // The keypad starts on Update; Up goes to the notes to scroll them.
+        column.post { button.requestFocus() }
         if (installNow) install()
+    }
+
+    /** "today at 7:05 PM", "yesterday at 7:05 PM", or the date. */
+    private fun whenChecked(at: Long): String {
+        val time = android.text.format.DateFormat.getTimeFormat(this).format(java.util.Date(at))
+        val days = (java.time.LocalDate.now().toEpochDay() -
+            java.time.Instant.ofEpochMilli(at).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toEpochDay())
+        return when (days) {
+            0L -> "today at $time"
+            1L -> "yesterday at $time"
+            else -> "on " + android.text.format.DateFormat.getMediumDateFormat(this).format(java.util.Date(at))
+        }
     }
 
     /** Save everything to a file, or bring it back from one (another phone, or after a reset). */
@@ -939,21 +1126,33 @@ class SettingsActivity : Activity() {
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         build()
+        if (reopenUpdates) {
+            reopenUpdates = false
+            root.post { updatesSheet() }
+        }
+    }
+
+    /**
+     * A key while one is being chosen, from this page or from the key service, which gets keys
+     * the phone keeps from apps. Back too: up to Android 15 it comes as a key (16 and newer give
+     * it to captureBack instead). Decided when the first key comes back up, so a second key
+     * pressed with it counts too. Returns false when no key is being chosen.
+     */
+    private fun captureKey(event: KeyEvent): Boolean {
+        val capture = keyCapture?.takeIf { overlays.isShowing || captured.isNotEmpty() } ?: return false
+        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 && event.keyCode !in captured && captured.size < 2) {
+            captured += event.keyCode
+        } else if (event.action == KeyEvent.ACTION_UP && event.keyCode in captured) {
+            val keys = captured.toList()
+            captured.clear()
+            capture(keys)
+        }
+        return true
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        // Back too: up to Android 15 it comes as a key (16 and newer give it to captureBack instead).
-        keyCapture?.takeIf { overlays.isShowing || captured.isNotEmpty() }?.let { capture ->
-            // Decided when the first key comes back up, so a second key pressed with it counts too.
-            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 && event.keyCode !in captured && captured.size < 2) {
-                captured += event.keyCode
-            } else if (event.action == KeyEvent.ACTION_UP && event.keyCode in captured) {
-                val keys = captured.toList()
-                captured.clear()
-                capture(keys)
-            }
-            return true
-        }
+        LastInput.key(event)
+        if (captureKey(event)) return true
         PinPad.active?.takeIf { overlays.isShowing }?.let { pad ->
             val k = event.keyCode
             val digit = if (k in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9) k - KeyEvent.KEYCODE_0 else null
@@ -962,6 +1161,26 @@ class SettingsActivity : Activity() {
                     if (digit != null) { if (event.repeatCount == 0) pad.type('0' + digit) } else pad.delete()
                 }
                 return true
+            }
+        }
+        if (!overlays.isShowing && (current == Page.MAIN || current == Page.FIND && findFromKeypad)) {
+            val k = event.keyCode
+            // Numbers (T9 on a keypad) and letters on a phone with a keyboard.
+            val typed = when {
+                k in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9 -> ('0' + (k - KeyEvent.KEYCODE_0)).toString()
+                event.unicodeChar.toChar().isLetter() -> event.unicodeChar.toChar().toString()
+                else -> null
+            }
+            val delete = k == KeyEvent.KEYCODE_DEL
+            if (typed != null || delete) {
+                if (event.action == KeyEvent.ACTION_DOWN) {
+                    if (current == Page.MAIN) {
+                        if (typed != null) {
+                            openFind(typed, fromKeypad = true)
+                            return true
+                        }
+                    } else if (SettingsSearch(this).type(typed, delete)) return true
+                } else if (current == Page.FIND) return true
             }
         }
         if (event.keyCode == KeyEvent.KEYCODE_BACK) {
@@ -996,6 +1215,10 @@ class SettingsActivity : Activity() {
         private const val REQUEST_BACKUP = 32
         private const val REQUEST_RESTORE = 33
         const val EXTRA_PAGE = "page"
+        /** A setting's id in [SettingsIndex]: opened straight to it, from Smart Search. */
+        const val EXTRA_SETTING = "setting"
+        /** Marks a page's headings, so Search settings can find the rows under them. */
+        const val HEADING = "heading"
         /** A key code: opened straight to a new shortcut for holding that key. */
         const val EXTRA_HOLD_KEY = "hold_key"
         /** Opened from the update notification: shows the update. */

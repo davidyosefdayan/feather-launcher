@@ -1,0 +1,311 @@
+/* featherlauncher.com. Colors are the logo's: ocean, ink, and light blue for dark backgrounds.
+   Written small screen first: a keypad phone's browser gets one column and still pictures.
+   Wide screens get the stage, where the hero and the tour share one phone. */
+
+@font-face { font-family: Poppins; font-weight: 500; font-display: swap; src: url(/fonts/poppins-latin-500-normal.woff2) format("woff2"); }
+@font-face { font-family: Poppins; font-weight: 600; font-display: swap; src: url(/fonts/poppins-latin-600-normal.woff2) format("woff2"); }
+/* Jura is only for the legends on the 3D phone's keys, so it loads only when that phone does. */
+@font-face { font-family: Jura; font-weight: 300; font-display: block; src: url(/fonts/jura-latin-300-normal.woff2) format("woff2"); }
+@font-face { font-family: Jura; font-weight: 400; font-display: block; src: url(/fonts/jura-latin-400-normal.woff2) format("woff2"); }
+
+:root {
+  --ocean: #0a7ea4;
+  --ink: #0b2530;
+  --sky: #5cc3e4;
+  --violet: #7a6fe0;
+  --studio: #f3f6f8;
+  --text-2: #47616d;
+  --night: #061522;
+  --head: Poppins, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --body: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Noto Sans Hebrew", sans-serif;
+  --wrap: 1200px;
+  --gutter: 20px;
+  --edge: var(--gutter);
+  --ease: cubic-bezier(.2, .7, .2, 1);
+}
+@media (min-width: 600px) { :root { --gutter: 36px; } }
+@media (min-width: 1272px) { :root { --edge: calc((100vw - var(--wrap)) / 2); } }
+
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+/* Nothing may make the page scroll sideways. */
+body { margin: 0; overflow-x: hidden; overflow-x: clip; font: 17px/1.55 var(--body); color: var(--ink); background: var(--studio); -webkit-font-smoothing: antialiased; }
+img, svg { display: block; max-width: 100%; }
+img { height: auto; }
+a { color: inherit; }
+h1, h2, h3 { font-family: var(--head); font-weight: 600; margin: 0; letter-spacing: -0.025em; text-wrap: balance; }
+p { margin: 0; text-wrap: pretty; }
+:focus-visible { outline: 3px solid var(--sky); outline-offset: 3px; border-radius: 8px; }
+.wrap { max-width: calc(var(--wrap) + 2 * var(--gutter)); margin: 0 auto; padding: 0 var(--gutter); }
+.skip { position: absolute; left: -9999px; }
+.skip:focus { left: 12px; top: 12px; z-index: 20; background: #fff; padding: 10px 14px; border-radius: 10px; }
+.icon { width: 20px; height: 20px; flex: none; }
+
+/* Buttons: flat, and a color change on hover. */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 10px;
+  height: 52px; padding: 0 26px 0 22px; border-radius: 14px;
+  font: 500 16px/1 var(--head); letter-spacing: -0.005em; text-decoration: none; white-space: nowrap;
+  transition: background-color .15s ease, box-shadow .15s ease;
+}
+.btn-ink { background: var(--ink); color: #fff; }
+.btn-ink:hover { background: #17475a; }
+.btn-ink:active { background: #08202a; }
+.btn-line { color: var(--ink); background: rgba(255, 255, 255, .75); box-shadow: inset 0 0 0 1px rgba(11, 37, 48, .16); }
+.btn-line:hover { background: #fff; box-shadow: inset 0 0 0 1px rgba(11, 37, 48, .34); }
+.btn-white { background: #fff; color: var(--ink); }
+.btn-white:hover { background: #d9f1fa; }
+.btn-small { height: 40px; padding: 0 16px 0 13px; border-radius: 11px; font-size: 15px; gap: 8px; }
+.btn-small .icon { width: 18px; height: 18px; }
+
+/* Header: a floating glass bar */
+.top { position: fixed; top: 8px; left: 0; right: 0; z-index: 10; padding: 0 8px; pointer-events: none; }
+.bar {
+  pointer-events: auto; max-width: var(--wrap); margin: 0 auto; height: 54px; padding: 0 7px 0 14px;
+  display: flex; align-items: center; gap: 30px; border-radius: 15px;
+  background: rgba(248, 251, 252, .78); -webkit-backdrop-filter: blur(20px) saturate(1.6); backdrop-filter: blur(20px) saturate(1.6);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .7), 0 1px 2px rgba(11, 37, 48, .06), 0 10px 30px -12px rgba(11, 37, 48, .2);
+}
+.bar .logo { margin-right: auto; }
+.bar .logo img { height: 25px; width: auto; }
+.bar nav { display: none; gap: 28px; }
+.bar nav a { text-decoration: none; font-size: 15px; color: #2a4652; transition: color .15s ease; }
+.bar nav a:hover { color: var(--ocean); }
+@media (min-width: 600px) {
+  .top { top: 14px; padding: 0 var(--gutter); }
+  .bar { height: 60px; padding: 0 10px 0 20px; border-radius: 18px; }
+  .bar .logo img { height: 30px; }
+}
+@media (min-width: 900px) { .bar nav { display: flex; } }
+
+/* The logo's handwritten line under a word */
+.mark { position: relative; display: inline-block; white-space: nowrap; }
+.quill { position: absolute; left: -3%; bottom: -.24em; width: 106%; height: .34em; max-width: none; overflow: visible; }
+.quill path { stroke: var(--ocean); stroke-width: 3px; stroke-linecap: round; stroke-linejoin: round; }
+.mark.light .quill path { stroke: var(--sky); }
+.mark.violet .quill path { stroke: var(--violet); }
+@keyframes draw { from { clip-path: inset(-100% 103% -100% -3%); } to { clip-path: inset(-100% -3% -100% -3%); } }
+@media (prefers-reduced-motion: no-preference) {
+  .quill.load { animation: draw 1s .7s cubic-bezier(.5, 0, .2, 1) both; }
+  @supports (animation-timeline: view()) {
+    .quill:not(.load) { animation: draw linear both; animation-timeline: view(); animation-range: entry 150% cover 42%; }
+  }
+}
+
+/* ---------- The hero and the tour ---------- */
+
+.show { position: relative; }
+.stage { display: none; }
+.act { position: relative; overflow: hidden; padding: 76px var(--gutter) 0; }
+.hero { padding-top: 112px; }
+.hero h1 { font-size: 34px; font-size: clamp(32px, 9.4vw, 58px); line-height: 1.06; }
+.lead { font-size: 17px; line-height: 1.55; color: var(--text-2); margin-top: 22px; max-width: 34em; }
+.cta { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 28px; }
+.fine { margin-top: 16px; font-size: 14.5px; color: #5d7682; }
+
+.name { display: flex; align-items: center; gap: 10px; font: 500 15px/1.2 var(--head); color: var(--ocean); }
+.name span { color: rgba(11, 37, 48, .38); font-variant-numeric: tabular-nums; }
+.copy h2 { font-size: 30px; font-size: clamp(28px, 7.4vw, 44px); line-height: 1.08; margin-top: 14px; }
+.copy .text { font-size: 17px; color: var(--text-2); margin-top: 16px; max-width: 30em; }
+
+/* A still picture of the phone, with a soft wash of color behind it. The picture has empty space
+   around the phone, so it is drawn wider than the column. */
+.still { position: relative; z-index: 0; width: 124%; max-width: 440px; margin: 10px 0 -12px 50%; transform: translateX(-50%); }
+.still img { width: 100%; }
+.still::before {
+  content: ""; position: absolute; z-index: -1; left: 50%; top: 46%; width: 120%; padding-top: 120%; border-radius: 50%; transform: translate(-50%, -50%);
+  background: radial-gradient(closest-side, rgba(143, 205, 240, .5), rgba(143, 205, 240, 0));
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--tint) 50%, transparent), color-mix(in srgb, var(--tint) 30%, transparent) 38%, color-mix(in srgb, var(--tint) 10%, transparent) 70%, transparent);
+}
+.act.night { margin-top: 56px; padding-bottom: 24px; background: var(--night); }
+.copy.night { color: #fff; }
+.copy.night .text { color: #c3d8e2; }
+.copy.night .name { color: var(--sky); }
+.copy.night .name span { color: rgba(255, 255, 255, .45); }
+.wide-only { display: none; }
+.rail, .wash, .words { display: none; }
+
+/* Wide screens: every part fills the screen, with the phone where the live 3D phone goes. */
+@media (min-width: 900px) and (min-height: 600px) and (min-aspect-ratio: 5/4) {
+  /* Cut the stage at its sides only, so nothing on it can make the page scroll sideways. */
+  .stage { display: block; position: sticky; top: 0; height: 100vh; z-index: 1; overflow: hidden; overflow: clip visible; pointer-events: none; }
+  .acts { position: relative; z-index: 2; margin-top: -100vh; pointer-events: none; }
+  .act { height: 100vh; padding: 0; }
+  .hero-copy, .copy { pointer-events: auto; }
+  .wide-only { display: block; }
+  .small-only { display: none; }
+
+  /* The washes of color: one low behind the hero's phone, one around the phone in the tour. Each
+     fades to nothing inside its own box, so no edge ever shows. */
+  .hero, .wash > :first-child { background: radial-gradient(ellipse 44% 60% at 50% 100%, color-mix(in srgb, var(--tint) 55%, transparent), color-mix(in srgb, var(--tint) 30%, transparent) 40%, color-mix(in srgb, var(--tint) 9%, transparent) 72%, transparent); }
+  .step, .wash > div { --at: 70%; background: radial-gradient(ellipse 30% 46% at var(--at) 54%, color-mix(in srgb, var(--tint) 50%, transparent), color-mix(in srgb, var(--tint) 30%, transparent) 38%, color-mix(in srgb, var(--tint) 10%, transparent) 70%, transparent); }
+  /* Dark mode: the whole stage turns dark, with a little light behind the phone so its edge shows. */
+  .step.night, .wash > .night { margin: 0; padding: 0; background: radial-gradient(ellipse 30% 46% at var(--at) 54%, rgba(92, 195, 228, .22), rgba(92, 195, 228, .08) 55%, rgba(92, 195, 228, 0)), var(--night); }
+  .still::before { display: none; }
+
+  .hero { border-bottom: 1px solid rgba(11, 37, 48, .07); }
+  .hero-copy { position: absolute; top: 0; left: 0; right: 0; padding: calc(74px + 4.6vh) var(--gutter) 0; display: flex; flex-direction: column; align-items: center; text-align: center; }
+  .hero h1 { font-size: clamp(38px, min(3.9vw, 7.4vh), 78px); line-height: 1.08; white-space: nowrap; }
+  .lead { font-size: clamp(16px, min(1.4vw, 2.4vh), 20px); margin-top: 2.2vh; max-width: 33em; }
+  .cta { margin-top: 3vh; justify-content: center; }
+  .fine { margin-top: 1.6vh; }
+
+  /* A still picture is 150mm high around a 127.5mm phone. The hero's is sized and placed from its
+     scene in src/tour.ts. A step's shows the whole phone standing, as `stand` there does. */
+  .act .still { position: absolute; left: calc(var(--cx) * 100%); top: calc(var(--cy) * 100%); width: auto; max-width: none; margin: 0; height: calc(var(--zoom) * 75vh); aspect-ratio: 80 / 150; transform: translate(-50%, -50%); }
+  .step { --zoom: 1.3; --cx: .7; --cy: .534; }
+  .act .still img { width: auto; height: 100%; max-width: none; }
+
+  .copy { position: absolute; left: var(--edge); top: 50%; width: min(480px, 41vw); transform: translateY(calc(-50% + var(--shift, 0px))); }
+  .copy h2 { font-size: clamp(32px, min(3.5vw, 6.4vh), 54px); line-height: 1.06; margin-top: 16px; }
+  .copy .text { font-size: clamp(17px, min(1.35vw, 2.4vh), 19.5px); margin-top: 20px; }
+}
+@media (min-width: 900px) and (min-height: 600px) and (max-height: 799px) and (min-aspect-ratio: 5/4) {
+  .hero .fine { display: none; }
+  .hero .btn { height: 48px; }
+}
+@media (min-width: 900px) and (min-height: 600px) and (min-aspect-ratio: 5/4) and (prefers-reduced-motion: no-preference) {
+  @keyframes up { from { opacity: 0; transform: translateY(16px); } }
+  /* The hero's still picture and the live phone's canvas come in with the same move at the same
+     moment, so one can take the other's place at any time without a jump. */
+  @keyframes rise { from { opacity: 0; transform: translate(-50%, calc(-50% + 6vh)); } }
+  @keyframes rise-live { from { opacity: 0; transform: translateY(6vh); } }
+  .gl { animation: rise-live 1.1s .1s var(--ease) both; }
+  .hero-copy > * { animation: up .8s var(--ease) both; }
+  .hero-copy > :nth-child(2) { animation-delay: .08s; }
+  .hero-copy > :nth-child(3) { animation-delay: .16s; }
+  .hero-copy > :nth-child(4) { animation-delay: .24s; }
+  .hero .still { animation: rise 1.1s .1s var(--ease) both; }
+}
+
+/* Live: the 3D phone, the washes and each step's words are on the stage, which stays put while
+   the page scrolls. The script turns the phone and fades the words; nothing chases the scroll. */
+.gl { position: absolute; top: 0; left: 0; width: 100%; height: 100%; visibility: hidden; }
+.live .gl { visibility: visible; }
+.live .act { background: none; border-bottom-color: transparent; }
+.live .step .still { display: none; }
+.live .hero .still { visibility: hidden; }
+.live .wash, .live .words { display: block; position: absolute; top: 0; left: 0; width: 100%; height: 100%; }
+.live .wash > div { position: absolute; top: 0; left: 0; width: 100%; height: 100%; opacity: 0; }
+.live .copy { will-change: transform, opacity; }
+/* The steps, as short bars down the right edge. */
+.live .rail { display: flex; flex-direction: column; gap: 6px; position: absolute; right: 14px; top: 50%; transform: translateY(-50%); opacity: 0; transition: opacity .3s ease; }
+.live .rail.on { opacity: 1; pointer-events: auto; }
+.rail a { display: block; padding: 0 10px; }
+.rail a::before { content: ""; display: block; width: 3px; height: 20px; border-radius: 2px; background: rgba(11, 37, 48, .16); transition: height .35s var(--ease), background-color .2s ease; }
+.rail a:hover::before { background: rgba(11, 37, 48, .4); }
+.rail a.cur::before { height: 40px; background: var(--ocean); }
+.stage.night .rail a::before { background: rgba(255, 255, 255, .22); }
+.stage.night .rail a.cur::before { background: var(--sky); }
+.rail span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* ---------- Sections after the tour ---------- */
+
+.section { padding-top: 96px; }
+.head { max-width: 760px; }
+.head h2 { font-size: 34px; font-size: clamp(32px, 4.6vw, 62px); line-height: 1.12; }
+.head p { font-size: 17px; font-size: clamp(17px, 1.5vw, 20px); color: var(--text-2); margin-top: 22px; max-width: 32em; }
+
+/* Tiles: a photo, a few words, and the phone coming up from the bottom edge. */
+.tiles { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 14px; margin-top: 40px; }
+.tile { grid-column: span 12; position: relative; z-index: 0; overflow: hidden; border-radius: 26px; padding: 30px 26px 0; display: flex; flex-direction: column; color: #fff; background: #0c2430; }
+.tile > picture { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: -2; }
+.tile-bg { width: 100%; height: 100%; object-fit: cover; }
+.tile::before { content: ""; position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: -1; background: linear-gradient(180deg, rgba(4, 18, 26, .5) 0%, rgba(4, 18, 26, 0) 55%); }
+.tile.on-light { color: var(--ink); }
+.tile.on-light::before { background: linear-gradient(180deg, rgba(255, 255, 255, .6) 0%, rgba(255, 255, 255, 0) 55%); }
+.tile-text { margin-bottom: 30px; }
+.tile h3 { font-size: 26px; line-height: 1.15; }
+.tile p { font-size: 16.5px; line-height: 1.5; margin-top: 10px; max-width: 24em; opacity: .92; }
+
+/* The top of the phone, cut from a picture of the whole phone (see Device.astro). The tile's edge
+   does the cutting, so the phone's shadow is left whole. */
+.device { position: relative; flex: none; width: 300px; max-width: 100%; margin: auto auto 0; }
+.device::before { content: ""; display: block; padding-top: 147.92%; }
+.device img { position: absolute; left: -19.44%; top: -8.51%; width: 138.89%; max-width: none; }
+.pair { display: flex; justify-content: center; align-items: flex-end; margin-top: auto; }
+.pair .device { margin: 0; width: 50%; max-width: 280px; }
+.pair .device + .device { margin-left: -4%; }
+
+@media (min-width: 700px) {
+  .section { padding-top: clamp(100px, 15vh, 170px); }
+  .tiles { gap: 18px; margin-top: clamp(40px, 5vw, 64px); }
+  .tile { grid-column: span 6; border-radius: 32px; padding: 40px 40px 0; }
+  .tile.wide { grid-column: span 12; }
+  .device { width: 320px; }
+}
+@media (min-width: 1100px) {
+  .tile.wide { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 40px; padding: 0 72px 0 64px; min-height: 540px; }
+  .tile.wide::before { background: linear-gradient(90deg, rgba(4, 18, 26, .55) 0%, rgba(4, 18, 26, 0) 60%); }
+  .tile.wide .tile-text { align-self: center; margin: 0; }
+  .tile.wide h3 { font-size: 40px; }
+  .tile.wide p { font-size: 18px; margin-top: 14px; max-width: 23em; }
+  .tile.wide .device { align-self: end; margin: 56px 0 0; width: 320px; }
+  .pair { align-self: end; margin-top: 56px; }
+  .pair .device, .tile.wide .pair .device { width: 300px; max-width: none; margin: 0; }
+  .pair .device + .device, .tile.wide .pair .device + .device { margin-left: -24px; }
+  /* The phone on the left and the words on the right. */
+  .tile.flip { grid-template-columns: auto minmax(0, 1fr); column-gap: 72px; padding: 0 64px 0 120px; }
+  .tile.flip::before { background: linear-gradient(270deg, rgba(4, 18, 26, .55) 0%, rgba(4, 18, 26, 0) 60%); }
+  .tile.flip .device, .tile.flip .pair { order: -1; }
+  .tile.flip.on-light::before { background: linear-gradient(270deg, rgba(255, 255, 255, .7) 0%, rgba(255, 255, 255, 0) 60%); }
+}
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    @keyframes tile-in { from { opacity: 0; transform: translateY(50px) scale(.975); } }
+    @keyframes device-in { from { transform: translateY(13%); } }
+    .tile { animation: tile-in linear both; animation-timeline: view(); animation-range: entry 0% entry 55%; }
+    .tile .device { animation: device-in linear both; animation-timeline: view(); animation-range: entry 0% cover 42%; }
+  }
+}
+
+/* More features: short facts in columns */
+.more { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 40px; margin: 36px 0 0; }
+.more div { padding: 22px 0 24px; border-top: 1px solid rgba(11, 37, 48, .12); }
+.more dt { font: 500 19px/1.3 var(--head); letter-spacing: -0.01em; }
+.more dd { margin: 8px 0 0; font-size: 16.5px; line-height: 1.5; color: var(--text-2); max-width: 26em; }
+@media (min-width: 640px) { .more { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 1100px) { .more { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: 52px; } }
+
+/* Download */
+.get { position: relative; z-index: 0; overflow: hidden; margin-top: 96px; color: #fff; padding: 90px 0 70px; background: var(--night); }
+.get .bg, .get .bg img { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 30%; z-index: -2; }
+.get::before { content: ""; position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: -1; background: linear-gradient(180deg, rgba(4, 14, 26, .25), rgba(4, 14, 26, .8)); }
+.get h2 { font-size: 36px; font-size: clamp(34px, 5vw, 66px); line-height: 1.04; }
+.get ol { list-style: none; padding: 0; margin: 40px 0 34px; counter-reset: s; max-width: 30em; }
+.get li { counter-increment: s; position: relative; padding: 15px 0 15px 50px; font-size: 17.5px; color: #d7e7ef; border-top: 1px solid rgba(255, 255, 255, .14); }
+.get li:last-child { border-bottom: 1px solid rgba(255, 255, 255, .14); }
+.get li::before { content: counter(s); position: absolute; left: 0; top: 13px; width: 31px; height: 31px; border-radius: 50%; background: rgba(255, 255, 255, .13); font: 500 15px/31px var(--head); text-align: center; color: #fff; }
+.get .fine { color: #a9c3d1; max-width: 34em; }
+.qr { display: none; }
+@media (min-width: 900px) {
+  .get { margin-top: clamp(100px, 15vh, 170px); padding: clamp(100px, 15vh, 160px) 0 clamp(80px, 11vh, 120px); }
+  .get .wrap { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, .8fr); gap: 60px; align-items: center; }
+  .qr {
+    display: block; justify-self: center; width: 268px; padding: 20px 20px 18px; border-radius: 30px; text-align: center;
+    background: rgba(255, 255, 255, .09); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .16);
+  }
+  .qr-code { padding: 18px; border-radius: 16px; background: #fff; }
+  .qr-code svg { width: 100%; height: auto; }
+  .qr p { margin-top: 16px; font-size: 15px; color: #d7e7ef; }
+}
+
+/* Footer */
+.foot { background: var(--night); color: #8aa6b5; font-size: 14.5px; padding: 0 0 44px; }
+.foot .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 18px 40px; }
+.foot .wrap::before { content: ""; flex-basis: 100%; border-top: 1px solid rgba(255, 255, 255, .09); margin-bottom: 14px; }
+.foot-logo { height: 28px; width: auto; }
+.foot a { color: #cfe2ea; text-decoration: none; transition: color .15s ease; }
+.foot a:hover { color: #fff; }
+.foot nav { display: flex; gap: 24px; flex-wrap: wrap; }
+.foot .credits { flex-basis: 100%; font-size: 13px; line-height: 1.6; color: #6d8a99; }
+.foot .credits a { color: inherit; text-decoration: underline; text-decoration-color: rgba(255, 255, 255, .22); }
+
+@media (max-width: 520px) {
+  body { font-size: 16px; }
+  .cta .btn { width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after { transition: none !important; }
+}

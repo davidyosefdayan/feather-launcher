@@ -510,6 +510,11 @@ object Components {
         setPadding(dp(ctx, 2 * Ui.SPACE_L), dp(ctx, Ui.SPACE_S), dp(ctx, 2 * Ui.SPACE_L), 0)
     }
 
+    /** Feather Launcher's logo (the quill writing the name), heightDp tall, in the colors for light or dark. */
+    fun logo(ctx: Context, p: Palette, heightDp: Int) = FeatherLogoView(ctx, p.dark, heightDp).apply {
+        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+    }
+
     fun dot(ctx: Context, color: Int): View = View(ctx).apply {
         background = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
