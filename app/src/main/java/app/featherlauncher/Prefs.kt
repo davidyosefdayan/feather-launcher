@@ -90,6 +90,11 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("show_dock", true)
         set(value) = sp.edit().putBoolean("show_dock", value).apply()
 
+    /** Share Feather in the home screen menu; power users can take it out. */
+    var shareInMenu: Boolean
+        get() = sp.getBoolean("share_in_menu", true)
+        set(value) = sp.edit().putBoolean("share_in_menu", value).apply()
+
     /** A red badge on apps with notifications (needs notification access). */
     var notificationBadges: Boolean
         get() = sp.getBoolean("notification_badges", true)

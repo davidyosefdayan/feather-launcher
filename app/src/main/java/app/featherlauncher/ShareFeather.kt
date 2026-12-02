@@ -75,6 +75,11 @@ class ShareFeather(private val s: SettingsActivity) {
             "If the phone says it isn't allowed, tap Settings and turn on Allow from this source. Then go back.",
             "Tap Install.",
         ).forEachIndexed { i, text -> content.addView(step(p, brand, i + 1, text)) }
+        content.addView(s.spacer())
+        content.addView(s.spacer())
+        content.addView(Components.group(s, p, listOf(
+            Components.toggleRow(s, p, 0, "Show in home screen menu", s.prefs.shareInMenu) { s.prefs.shareInMenu = it },
+        )))
     }
 
     /** The logo, and a QR code a phone with internet can scan to download Feather. */
@@ -97,12 +102,6 @@ class ShareFeather(private val s: SettingsActivity) {
             style(TextStyle.Label, brand.accent)
             gravity = Gravity.CENTER
             setPadding(0, dp(Ui.SPACE_L), 0, 0)
-        })
-        addView(TextView(s).apply {
-            text = "Scan with a phone's camera to download"
-            style(TextStyle.Secondary, brand.inkSecondary)
-            gravity = Gravity.CENTER
-            setPadding(0, dp(Ui.SPACE_XS), 0, 0)
         })
     }
 

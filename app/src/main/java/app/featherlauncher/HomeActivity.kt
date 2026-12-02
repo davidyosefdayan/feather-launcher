@@ -1540,7 +1540,6 @@ class HomeActivity : Activity(), HomeScreen.Host {
         MenuItem("Add category", R.drawable.ic_add) { newCategory(null) },
         MenuItem("Hidden apps", R.drawable.ic_visibility_off) { openHiddenApps() },
         MenuItem("Settings", R.drawable.ic_settings, badge = Updates.get(this).available != null) { startActivity(Intent(this, SettingsActivity::class.java)) },
-        MenuItem("Share Feather", R.drawable.ic_share) { openShare() },
     ), rectOf(anchor))
 
     private fun categoryMenu(c: Categories.Item, tab: View) {
@@ -2193,16 +2192,15 @@ class HomeActivity : Activity(), HomeScreen.Host {
 
     private fun homeMenu(anchor: Rect) = overlays.showMenu(null, homeMenuItems(), anchor)
 
-    override fun homeMenuItems() = listOf(
+    override fun homeMenuItems() = listOfNotNull(
         MenuItem("Add widget", R.drawable.ic_widgets) { widgets.pick() },
         MenuItem("Pages", R.drawable.ic_grid) { PagesScreen(this, home, homeScreen, overlays) { palette }.open() },
         MenuItem("Wallpaper", R.drawable.ic_wallpaper) { startActivity(Intent(this, WallpaperActivity::class.java)) },
         MenuItem("Settings", R.drawable.ic_settings, badge = Updates.get(this).available != null) { startActivity(Intent(this, SettingsActivity::class.java)) },
-        MenuItem("Share Feather", R.drawable.ic_share) { openShare() },
+        MenuItem("Share Feather", R.drawable.ic_share) {
+            startActivity(Intent(this, SettingsActivity::class.java).putExtra(SettingsActivity.EXTRA_PAGE, SettingsActivity.Page.SHARE.name))
+        }.takeIf { prefs.shareInMenu },
     )
-
-    private fun openShare() =
-        startActivity(Intent(this, SettingsActivity::class.java).putExtra(SettingsActivity.EXTRA_PAGE, SettingsActivity.Page.SHARE.name))
 
     private fun appMenu(entry: AppEntry, row: View) {
         val hidden = entry.key in prefs.hidden
