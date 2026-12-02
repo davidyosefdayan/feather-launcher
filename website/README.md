@@ -27,8 +27,9 @@ minutes. When GitHub doesn't answer it fails, and the app asks GitHub itself.
 
 Three things are counted, all without cookies, IP addresses or IDs:
 
-- **Visits** to the site: Cloudflare Web Analytics (`src/components/Visits.astro`). Read them in
-  Cloudflare's dashboard: Analytics & Logs > Web Analytics > featherlauncher.com.
+- **Visits** to the site: Cloudflare Web Analytics, turned on for featherlauncher.com in Cloudflare
+  (automatic setup: Cloudflare adds its script itself, so the site has none). Read them in Cloudflare's
+  dashboard: Analytics > Web analytics > featherlauncher.com.
 - **Downloads**: each press of `/download`, with the country and the site the link was on.
 - **Phones using Feather**: each update check on `/api/releases`, with the Feather version, release
   or beta, Android's SDK level, the country, and whether it's the once-a-day check or a press of
