@@ -6,8 +6,8 @@
 </h1>
 
 <p align="center">
-  A fast, simple launcher for Android.<br>
-  Works on any phone, with full support for keypad and flip phones.
+  A fast, beautiful launcher for any Android phone,<br>
+  fully optimized for keypad phones like the TIQ M5 and Qin F22.
 </p>
 
 <p align="center">
