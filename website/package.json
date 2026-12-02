@@ -7,7 +7,8 @@
     "build": "astro build && rm -rf dist/render",
     "renders": "node scripts/renders.mjs",
     "preview": "npm run build && wrangler dev",
-    "deploy": "npm run build && wrangler deploy"
+    "deploy": "npm run build && wrangler deploy",
+    "stats": "node scripts/stats.mjs"
   },
   "dependencies": {
     "astro": "^7.4.13",

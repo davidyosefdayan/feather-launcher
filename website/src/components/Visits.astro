@@ -1,0 +1,11 @@
+---
+// Cloudflare Web Analytics: counts visits (page, country, browser, referring site) without cookies
+// or anything that follows a visitor around. The token is the featherlauncher.com site's, from
+// Cloudflare's dashboard (Analytics & Logs > Web Analytics); it isn't a secret. While it's empty,
+// nothing is added to the page. The script loads after the page (defer) and the page never waits
+// for it or needs it.
+const token = "";
+---
+{token && (
+  <script is:inline defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon={JSON.stringify({ token })}></script>
+)}

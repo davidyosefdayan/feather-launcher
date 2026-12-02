@@ -5,6 +5,7 @@ import "../styles/global.css";
 import Quill from "../components/Quill.astro";
 import Icon from "../components/Icon.astro";
 import Device from "../components/Device.astro";
+import Visits from "../components/Visits.astro";
 import { keypad, photos, renders } from "../assets";
 import { hero, steps } from "../tour";
 import logo from "../assets/brand/logo.svg";
@@ -71,6 +72,7 @@ const description = "Feather is a home screen for Android phones with a keypad. 
   <meta property="og:description" content={description} />
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://featherlauncher.com/" />
+  <Visits />
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
@@ -245,7 +247,7 @@ const description = "Feather is a home screen for Android phones with a keypad. 
         <a href={`${repo}/blob/main/LICENSE`} target="_blank" rel="noopener">License</a>
       </nav>
       <p class="credits">
-        No cookies or tracking. Photos from Unsplash by {credits.map(([name, url], i) => (
+        No cookies or ads. Visits and downloads are counted, with nothing that identifies you. Photos from Unsplash by {credits.map(([name, url], i) => (
           <>{i > 0 && (i === credits.length - 1 ? " and " : ", ")}<a href={url} target="_blank" rel="noopener">{name}</a></>
         ))}.
       </p>

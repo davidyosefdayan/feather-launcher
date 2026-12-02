@@ -101,6 +101,8 @@ To copy your setup into Feather Dev, use **Settings → Backup and restore**: sa
 
 Once a day the app checks this repository's releases. When there's a newer version, a notification says so (on Android 13 and newer, once notifications are allowed), **Update available** shows at the top of Settings, and the home screen's menu puts a dot on Settings. Update downloads the APK, checks it against the release's checksum, and hands it to Android, which only accepts it if it's signed with the same key. The first time, Android asks you to allow Feather Launcher to install apps. Once it's installed, the home screen shows what's new, from the notes of every release since the version you had.
 
+**What Feather counts:** the daily check goes through featherlauncher.com, which counts it so we know how many phones use Feather. It sends the Feather version, whether it's a beta, and the Android version, and nothing else: no ID, no phone number, no list of apps. Cloudflare, which runs the site, also notes the country it comes from. Feather sends us nothing else, apart from feedback you choose to send. (Weather and place names come from Open-Meteo and OpenStreetMap, and photos from Picsum, straight from your phone; none of that is counted.) If featherlauncher.com doesn't answer, the app asks GitHub directly. Feather Dev isn't counted.
+
 To try the whole update on an emulator without GitHub, build two release-signed versions that read releases from your computer, install the older one, and serve the newer one with a `releases` file shaped like GitHub's [list of releases](https://docs.github.com/en/rest/releases/releases#list-releases) (`tag_name`, `published_at`, `body`, and an `assets` entry with `browser_download_url`, `size` and `digest`):
 
 ```sh
