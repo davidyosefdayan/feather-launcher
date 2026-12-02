@@ -6,8 +6,8 @@
 </h1>
 
 <p align="center">
-  A home screen for Android phones with a keypad, like the TIQ M5 and Qin F22.<br>
-  Search, type and open apps with the number keys.
+  A fast, simple launcher for Android.<br>
+  Works on any phone, with full support for keypad and flip phones.
 </p>
 
 <p align="center">
