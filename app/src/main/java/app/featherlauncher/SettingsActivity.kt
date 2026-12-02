@@ -37,7 +37,7 @@ class SettingsActivity : Activity() {
     enum class Page(val title: String) {
         MAIN("Settings"), APPEARANCE("Appearance"), HOME("Home screen"), GRID("App grid"), APP_LIST("App list"), CALENDAR("Calendar and times"), KEYS("Gestures and keys"), SEARCH("Search"),
         LIMITS("App limits"), LIMIT("App limit"), NOTIFICATIONS("Notifications"), HIDDEN("Hidden apps"), SHORTCUT("Shortcut"),
-        FILTER("Filter"), NOTIFICATION_HISTORY("Hidden notifications"), KEYBOARD("Keyboard"), WORDS("Your words"), FEEDBACK("Send feedback"),
+        FILTER("Filter"), NOTIFICATION_HISTORY("Hidden notifications"), KEYBOARD("Keyboard"), WORDS("Your words"), FEEDBACK("Send feedback"), SHARE("Share Feather"),
     }
 
     /** The notification filter open in its editor, and whether it's a new one. */
@@ -232,6 +232,7 @@ class SettingsActivity : Activity() {
             Page.KEYBOARD -> KeyboardPage(this).build(p)
             Page.WORDS -> KeyboardPage(this).buildWords(p)
             Page.FEEDBACK -> FeedbackSettings(this).build(p)
+            Page.SHARE -> ShareFeather(this).build(p)
         }
         // Back where it was before the first frame shows, so the rebuilt page doesn't flash at the top.
         scroll.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
@@ -695,6 +696,8 @@ class SettingsActivity : Activity() {
         content.addView(Components.footnote(this, p, "Hidden apps stay out of the app list and search. Open them from the app list's menu."))
     }
 
+    private val SHARE_AS_SHEET = true
+
     private fun system(p: Palette) {
         content.addView(spacer())
         val isDefault = packageManager.resolveActivity(
@@ -717,6 +720,9 @@ class SettingsActivity : Activity() {
             Components.row(this, p, R.drawable.ic_message, "Send feedback", chevron = true, inset = Ui.SPACE_L) {
                 feedbackFocus = true
                 open(Page.FEEDBACK)
+            },
+            Components.row(this, p, R.drawable.ic_share, "Share Feather", chevron = true, inset = Ui.SPACE_L) {
+                if (SHARE_AS_SHEET) ShareFeather(this).sheet(palette) else open(Page.SHARE)
             },
         )))
     }

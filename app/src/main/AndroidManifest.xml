@@ -141,6 +141,13 @@
             </intent-filter>
         </receiver>
 
+        <!-- Hands Feather's own APK to the app picked to send it to a friend. -->
+        <provider
+            android:name=".ApkProvider"
+            android:authorities="${applicationId}.apk"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+
         <!-- Lets the launcher be opened like a normal app while it's being tried out. -->
         <activity-alias
             android:name=".OpenLauncher"
