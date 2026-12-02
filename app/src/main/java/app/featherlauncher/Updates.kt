@@ -114,19 +114,22 @@ class Updates private constructor(private val context: Context) {
         if (now - sp.getLong("checked", 0) < DAY || now - sp.getLong("tried", 0) in 0 until RETRY) return
         sp.edit().putLong("tried", now).apply()
         checking = true
-        check {
+        check(auto = true) {
             checking = false
             if (it) notifyIfNew()
         }
     }
     private var checking = false
 
-    /** Looks at the newest releases; [done] gets false if GitHub couldn't be reached. */
-    fun check(done: (Boolean) -> Unit) {
+    /**
+     * Looks at the newest releases; [done] gets false if GitHub couldn't be reached. [auto] is the
+     * once-a-day check, as opposed to pressing Check for updates.
+     */
+    fun check(auto: Boolean = false, done: (Boolean) -> Unit) {
         io.execute {
             // One request brings the releases, their notes and the beta (there's no beta between a
             // release and the next change).
-            val all = runCatching { retrying { org.json.JSONArray(fetch(RELEASES)) } }.map { list ->
+            val all = runCatching { releases(auto) }.map { list ->
                 // Releases and the beta; any other pre-release isn't offered.
                 (0 until list.length()).map { list.getJSONObject(it) }
                     .filter { !it.optBoolean("draft") && (!it.optBoolean("prerelease") || it.optString("tag_name") == "beta") }
@@ -339,6 +342,18 @@ class Updates private constructor(private val context: Context) {
         else -> " beta " in currentVersion && !isNewer(currentVersion, release.version) && release.published > info.lastUpdateTime
     }
 
+    /**
+     * GitHub's list of releases, asked through featherlauncher.com, which counts the check (see
+     * "What Feather counts" in the README). When the site doesn't answer, or something else
+     * answers for it (a filter's "blocked" page), straight from GitHub. A test feed is read as is.
+     */
+    private fun releases(auto: Boolean): org.json.JSONArray {
+        if (BuildConfig.UPDATE_FEED.isNotEmpty() || isDev) return retrying { org.json.JSONArray(fetch(RELEASES)) }
+        val site = countedUrl(BuildConfig.SITE, currentVersion, android.os.Build.VERSION.SDK_INT, auto)
+        return runCatching { retrying(2) { org.json.JSONArray(fetch(site)) } }
+            .getOrElse { retrying { org.json.JSONArray(fetch(RELEASES)) } }
+    }
+
     private fun fetch(url: String): String = open(url).apply {
         setRequestProperty("Accept", "application/vnd.github+json")
     }.inputStream.bufferedReader().use { it.readText() }
@@ -347,9 +362,9 @@ class Updates private constructor(private val context: Context) {
      * Tries [block] up to three times. Internet filters on many phones (Livigent, NetSpark) often
      * turn away the first connection to a site and let the next one through.
      */
-    private fun <T> retrying(block: () -> T): T {
+    private fun <T> retrying(times: Int = 3, block: () -> T): T {
         var last: Exception? = null
-        repeat(3) { attempt ->
+        repeat(times) { attempt ->
             try {
                 return block()
             } catch (e: java.io.IOException) {
@@ -375,6 +390,14 @@ class Updates private constructor(private val context: Context) {
          */
         private val RELEASES = BuildConfig.UPDATE_FEED.ifEmpty { "https://api.github.com/repos/davidyosefdayan/feather-launcher" } +
             "/releases?per_page=15"
+        /**
+         * featherlauncher.com's copy of [RELEASES], with what it counts: this version, whether
+         * it's a beta, the Android version, and whether it's the daily check. Nothing else.
+         */
+        fun countedUrl(site: String, version: String, sdk: Int, auto: Boolean): String =
+            "$site/api/releases?v=" + java.net.URLEncoder.encode(version, "UTF-8") +
+                "&beta=" + (if (" beta " in version) 1 else 0) + "&sdk=$sdk&auto=" + (if (auto) 1 else 0)
+
         private const val DAY = 24 * 60 * 60 * 1000L
         private const val CHANNEL = "updates"
         private const val CHANNEL_DONE = "update_installed"

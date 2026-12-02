@@ -23,6 +23,9 @@ val beta = providers.gradleProperty("beta").isPresent
 // reads releases from that address (see the README), and -PtestVersion=1.7.1 -PtestCode=150 make a
 // build that's older or newer than another. Never used for a build that's shared.
 val updateFeed = providers.gradleProperty("updateFeed").orNull.orEmpty()
+// The daily check asks featherlauncher.com/api/releases, which counts it. -Psite=http://10.0.2.2:8787
+// asks the website running on this computer instead (npm run preview in website/).
+val site = providers.gradleProperty("site").orNull ?: "https://featherlauncher.com"
 val testVersion = providers.gradleProperty("testVersion").orNull
 val testCode = providers.gradleProperty("testCode").orNull?.toIntOrNull()
 
@@ -39,6 +42,7 @@ android {
         versionCode = testCode ?: commits
         versionName = testVersion ?: if (beta) "$release beta $commits" else release
         buildConfigField("String", "UPDATE_FEED", "\"$updateFeed\"")
+        buildConfigField("String", "SITE", "\"$site\"")
     }
 
     buildFeatures {
@@ -46,7 +50,7 @@ android {
     }
 
     // A test feed on this computer is plain http, which only that build allows.
-    if (updateFeed.isNotEmpty()) sourceSets.getByName("release").res.srcDir("src/updateFeed/res")
+    if (updateFeed.isNotEmpty() || site.startsWith("http:")) sourceSets.getByName("release").res.srcDir("src/updateFeed/res")
 
     signingConfigs {
         // Feather Dev's key is public on purpose, so anyone's Dev build updates anyone else's.

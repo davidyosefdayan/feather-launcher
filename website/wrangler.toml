@@ -1,6 +1,7 @@
 # featherlauncher.com. Build and deploy: npm run deploy (astro build, then wrangler deploy).
 # The site is static files in dist/. The Worker only answers /download, which sends the
-# newest release APK from GitHub, so the link never needs changing.
+# newest release APK from GitHub, so the link never needs changing, and /api/releases, the app's
+# daily update check. Both are counted in Analytics Engine (STATS); `npm run stats` reads them.
 name = "feather-website"
 main = "worker.js"
 compatibility_date = "2026-11-01"
@@ -15,7 +16,12 @@ routes = [
 directory = "./dist"
 binding = "ASSETS"
 not_found_handling = "404-page"
-run_worker_first = ["/download", "/download/*"]
+run_worker_first = ["/download", "/download/*", "/api/*"]
 
 [vars]
 REPO = "davidyosefdayan/feather-launcher"
+
+# Downloads and update checks, one row each (see worker.js). The dataset is made on the first write.
+[[analytics_engine_datasets]]
+binding = "STATS"
+dataset = "feather_stats"
