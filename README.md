@@ -5,19 +5,137 @@
   </picture>
 </h1>
 
-A light, fast and beautiful Android home screen. It's a pleasure to use on any phone, and it's especially good on phones with a hardware number keypad (T9), where most launchers fall apart.
-
-
 <p align="center">
-  <img src="docs/screenshots/home.png" width="23%" alt="Home screen">
-  <img src="docs/screenshots/apps.png" width="23%" alt="App list with categories">
-  <img src="docs/screenshots/dark-home.png" width="23%" alt="Dark mode with dark icons">
-  <img src="docs/screenshots/search.png" width="23%" alt="Smart Search">
+  A home screen for Android phones with a keypad, like the TIQ M5 and Qin F22.<br>
+  Search, type and open apps with the number keys.
 </p>
 
-Plain Kotlin and platform Views, no AndroidX and no third-party libraries, so it opens instantly even on slow phones.
+<p align="center">
+  <a href="https://featherlauncher.com/download"><b>Download for Android</b></a>
+  &nbsp;·&nbsp;
+  <a href="https://featherlauncher.com"><b>featherlauncher.com</b></a>
+</p>
 
-## What it does
+<p align="center">
+  Free and open source. Android 11 and newer.
+</p>
+
+<p align="center">
+  <img src="website/src/assets/renders/hero.webp" width="24%" alt="Feather's home screen on a keypad phone">
+  <img src="website/src/assets/renders/search.webp" width="24%" alt="Smart Search on a keypad phone">
+  <img src="website/src/assets/renders/keyboard.webp" width="24%" alt="Feather Keyboard on a keypad phone">
+  <img src="website/src/assets/renders/keypad.webp" width="24%" alt="Moving around with the D-pad on a keypad phone">
+</p>
+
+## Features
+
+<table>
+  <tr>
+    <td width="50%" valign="middle">
+      <h3>Smart Search</h3>
+      <p>Type a name on the number keys. Smart Search finds contacts, apps, settings and files, and you can call or text a contact from the results. Type a phone number to call it.</p>
+    </td>
+    <td width="50%" align="center"><img src="website/src/assets/renders/search.webp" width="220" alt="Smart Search on a keypad phone"></td>
+  </tr>
+  <tr>
+    <td width="50%" align="center"><img src="website/src/assets/renders/keyboard.webp" width="220" alt="Feather Keyboard on a keypad phone"></td>
+    <td width="50%" valign="middle">
+      <h3>Feather Keyboard</h3>
+      <p>Type on the screen or on the number keys. Both type into the same word, with the same suggestions. Feather Keyboard has English, Hebrew and Yiddish.</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="middle">
+      <h3>Zmanim and weather</h3>
+      <p>The clock shows the Hebrew date, the parsha and the next zman. Add widgets for Zmanim, Weather, Agenda, Now playing and Notifications. The calendar has Yom Tov, fasts, Rosh Chodesh, the Omer and Daf Yomi.</p>
+    </td>
+    <td width="50%" align="center"><img src="website/src/assets/renders/zmanim.webp" width="220" alt="Zmanim and weather widgets on a keypad phone"></td>
+  </tr>
+  <tr>
+    <td width="50%" align="center"><img src="website/src/assets/renders/shortcuts.webp" width="220" alt="Key shortcuts on a keypad phone"></td>
+    <td width="50%" valign="middle">
+      <h3>Key shortcuts</h3>
+      <p>Hold a number key to open an app or call a contact. You can add a shortcut to any key, for a press, a hold, a double press or two keys together.</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="middle">
+      <h3>Full D-pad navigation</h3>
+      <p>Every screen works with the arrow keys and OK. Hold OK on an app for more options. The touchscreen works too.</p>
+    </td>
+    <td width="50%" align="center"><img src="website/src/assets/renders/keypad.webp" width="220" alt="Moving around with the D-pad on a keypad phone"></td>
+  </tr>
+  <tr>
+    <td width="50%" align="center"><img src="website/src/assets/renders/dark.webp" width="220" alt="Dark mode on a keypad phone"></td>
+    <td width="50%" valign="middle">
+      <h3>Dark mode</h3>
+      <p>Dark mode dims your wallpaper and turns the icons dark. It can match your phone, and it can have its own wallpaper.</p>
+    </td>
+  </tr>
+</table>
+
+## Make it yours
+
+<table>
+  <tr>
+    <td width="40%" valign="middle">
+      <h3>App categories</h3>
+      <p>Sort your apps into categories, each with its own tab. Or keep all apps in one list.</p>
+    </td>
+    <td width="60%" align="center">
+      <img src="website/src/assets/renders/apps-tabs.webp" width="200" alt="The app list with a tab for each category">
+      <img src="website/src/assets/renders/apps-all.webp" width="200" alt="The app list with all apps in one list">
+    </td>
+  </tr>
+  <tr>
+    <td width="40%" valign="middle">
+      <h3>Wallpapers</h3>
+      <p>Choose a photo or a color. Photo Shuffle changes your wallpaper every hour, every day or each time the screen turns on.</p>
+    </td>
+    <td width="60%" align="center">
+      <img src="website/src/assets/renders/wallpaper-shuffle.webp" width="200" alt="Photo Shuffle in the wallpaper settings">
+      <img src="website/src/assets/renders/wallpaper-picker.webp" width="200" alt="The wallpaper picker">
+    </td>
+  </tr>
+</table>
+
+## Spend less time on your phone
+
+<table>
+  <tr>
+    <td width="40%" valign="middle">
+      <h3>App limits</h3>
+      <p>Block apps, or add a wait before they open, all day or on a schedule. A blocked app's icon turns gray, and the app stays blocked however you open it.</p>
+    </td>
+    <td width="60%" align="center">
+      <img src="website/src/assets/renders/limits-locked.webp" width="200" alt="The home screen with blocked apps in gray">
+      <img src="website/src/assets/renders/limits-block.webp" width="200" alt="The screen a blocked app shows">
+    </td>
+  </tr>
+  <tr>
+    <td width="40%" valign="middle">
+      <h3>Notification filters</h3>
+      <p>Hide all notifications from an app, or only the ones that mention certain words. Filters also hide notifications you can't swipe away.</p>
+    </td>
+    <td width="60%" align="center">
+      <img src="website/src/assets/renders/front-filters.webp" width="200" alt="Notification filters">
+    </td>
+  </tr>
+</table>
+
+## More features
+
+- **Swipe typing, emoji and voice typing.** Feather Keyboard also learns the words you type and puts in Hebrew final letters for you.
+- **Custom categories.** Add your own categories and choose the apps in each one.
+- **Hidden apps.** Hide apps on their own page, with a PIN if you want one.
+- **Notification badges.** An app's icon shows how many notifications it has.
+- **Backup and restore.** Save your setup to a file and restore it on another phone.
+- **Setup over adb.** Load categories, hidden apps, shortcuts and filters from a JSON file to set up many phones the same way ([below](#bringing-in-a-setup)).
+- **Open source.** Plain Kotlin and platform Views, no AndroidX and no third-party libraries, so it opens instantly even on slow phones.
+
+<details>
+<summary><b>Everything Feather does, in detail</b></summary>
+
 
 **Home screen and app list**
 - Pages, a dock, folders and widgets. Drag a widget over another and they swap places.
@@ -49,30 +167,11 @@ Plain Kotlin and platform Views, no AndroidX and no third-party libraries, so it
 - **App limits:** block chosen apps or make them wait before opening, all day or between two times on the days you pick, however they're opened. Changing limits can need a wait, a PIN or a restart.
 - **Notification filters:** hide notifications by app and by words or patterns, always or during an app limit, with a history of what was hidden.
 
-## Screenshots
-
-| Light and dark | | |
-|---|---|---|
-| <img src="docs/screenshots/home.png" width="240" alt="Home"> | <img src="docs/screenshots/dark-home.png" width="240" alt="Dark home"> | <img src="docs/screenshots/dark-apps.png" width="240" alt="Dark app list"> |
-| Home screen, colors from your wallpaper | Dark mode: dark icons, the night wallpaper of a pair | App list in dark mode |
-
-| Getting things done | | |
-|---|---|---|
-| <img src="docs/screenshots/search.png" width="240" alt="Search"> | <img src="docs/screenshots/folder.png" width="240" alt="Folder"> | <img src="docs/screenshots/app-limits.png" width="240" alt="App limits"> |
-| Smart Search: apps, contacts, shortcuts, settings, files | Folders | App limits |
-
-| Make it yours | | |
-|---|---|---|
-| <img src="docs/screenshots/wallpaper.png" width="240" alt="Wallpapers"> | <img src="docs/screenshots/settings.png" width="240" alt="Settings"> | <img src="docs/screenshots/welcome.png" width="240" alt="Welcome"> |
-| Wallpapers, including light and dark pairs | Settings | A short welcome on first run |
-
-**On a keypad phone** (480×640): type a number to dial or search, with T9.
-
-<img src="docs/screenshots/keypad.png" width="240" alt="Keypad phone search">
+</details>
 
 ## Install
 
-Download the APK from the releases page and install it, or build it yourself:
+Download the newest APK from [featherlauncher.com/download](https://featherlauncher.com/download) (or the [releases page](https://github.com/davidyosefdayan/feather-launcher/releases)) and install it, or build it yourself:
 
 ```sh
 ./gradlew :app:assembleRelease
