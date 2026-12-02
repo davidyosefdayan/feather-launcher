@@ -6,6 +6,7 @@
 // Everything else is the static site in dist/.
 
 const CACHE_SECONDS = 600;
+const LAST_SECONDS = 30 * 24 * 3600;
 
 export default {
   async fetch(request, env, ctx) {
@@ -39,16 +40,32 @@ async function download(request, env, ctx, url) {
   if (cached) return cached;
 
   const releases = `https://github.com/${env.REPO}/releases/latest`;
-  let target = releases;
+  // Only a file from this repository's own releases is ever sent or remembered.
+  const ours = (link) => typeof link === "string" && link.startsWith(`https://github.com/${env.REPO}/releases/download/`) && link.endsWith(".apk");
+  // The last APK link GitHub gave us, kept for 30 days. Only this Worker writes it: the key isn't a
+  // page anyone can request, and nothing a visitor sends ends up in it.
+  const lastKey = new Request(`${url.origin}/__last-apk`);
+  let target = null;
   try {
-    const res = await github(`https://api.github.com/repos/${env.REPO}/releases/latest`);
+    const res = await github(env, `https://api.github.com/repos/${env.REPO}/releases/latest`);
     if (res.ok) {
       const release = await res.json();
       const apk = (release.assets || []).find((a) => a.name.endsWith(".apk"));
-      if (apk) target = apk.browser_download_url;
+      if (ours(apk?.browser_download_url)) target = apk.browser_download_url;
     }
   } catch {
-    // GitHub didn't answer: the releases page still has the APK.
+    // GitHub didn't answer.
+  }
+
+  if (target) {
+    const last = new Response(target, { headers: { "Cache-Control": `public, max-age=${LAST_SECONDS}` } });
+    ctx.waitUntil(cache.put(lastKey, last));
+  } else {
+    // GitHub didn't answer (an outage, or its limit on unsigned requests): send the last APK it
+    // gave, and only if there's none, the releases page, which still has the APK.
+    const last = await cache.match(lastKey);
+    const link = last ? await last.text() : null;
+    target = ours(link) ? link : releases;
   }
 
   const response = new Response(null, {
@@ -78,7 +95,7 @@ async function releases(request, env, ctx, url) {
 
   let res;
   try {
-    res = await github(`https://api.github.com/repos/${env.REPO}/releases?per_page=15`);
+    res = await github(env, `https://api.github.com/repos/${env.REPO}/releases?per_page=15`);
   } catch {}
   if (!res?.ok) return new Response("GitHub didn't answer", { status: 502, headers: { "Cache-Control": "no-store" } });
 
@@ -89,6 +106,11 @@ async function releases(request, env, ctx, url) {
   return response;
 }
 
-function github(url) {
-  return fetch(url, { headers: { "User-Agent": "featherlauncher.com", Accept: "application/vnd.github+json" } });
+// With a GITHUB_TOKEN secret (read-only, public repositories) GitHub allows 5,000 requests an hour
+// for this site alone; without one, the 60 an hour it allows unsigned requests are shared with
+// everything else on Cloudflare's addresses.
+function github(env, url) {
+  const headers = { "User-Agent": "featherlauncher.com", Accept: "application/vnd.github+json" };
+  if (env.GITHUB_TOKEN) headers.Authorization = `Bearer ${env.GITHUB_TOKEN}`;
+  return fetch(url, { headers });
 }

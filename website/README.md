@@ -15,7 +15,11 @@ npm run stats     # downloads and phones using Feather, last 30 days (see Number
 
 `featherlauncher.com/download` always sends the APK of the newest release on GitHub (not
 pre-releases), so the link and QR code never need changing. The Worker asks GitHub's API at most
-every 10 minutes; if GitHub doesn't answer, it sends people to the releases page.
+every 10 minutes. If GitHub doesn't answer, it sends the last APK GitHub gave it (kept for 30 days), and
+only if it has none, the releases page. It only ever sends or keeps a file from this repository's
+releases. With a `GITHUB_TOKEN` secret (`npx wrangler secret put GITHUB_TOKEN`, a fine-grained token
+with no permissions beyond reading public repositories) GitHub allows the site 5,000 requests an hour
+instead of sharing 60 with everything else on Cloudflare.
 
 ## /api/releases
 
