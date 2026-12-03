@@ -78,6 +78,7 @@ Without one it prints only GitHub's numbers.
 - `src/assets/shots/keypad/`: screenshots from the Launcher_M5 emulator (480x640, like a TIQ M5).
 - `src/assets/renders/`: still pictures of the 3D phone, one per entry in `stills` in `src/tour.ts`.
 - `src/assets/photos/`: backgrounds, free photos under the Unsplash License (credited in the footer).
+- `public/og.png`: the picture shown when someone shares a link to the site (1200x630), made from the hero still.
 - `public/fonts/`: Poppins, the logo's typeface, for headings, and Jura for the legends on the 3D
   phone's keys. Both are under the SIL Open Font License (`OFL-Poppins.txt`, `OFL-Jura.txt`). Body
   text uses the device's own font.
