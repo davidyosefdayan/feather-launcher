@@ -145,7 +145,9 @@ object SettingsIndex {
 
         // Appearance.
         Entry("theme", "Theme", Page.APPEARANCE, extra = "dark mode light night black white"),
-        Entry("accent", "Accent color", Page.APPEARANCE, extra = "colour tint highlight material you"),
+        Entry("accent", "Accent color", Page.APPEARANCE, "Home screen colors", extra = "colour tint highlight material you"),
+        Entry("home_color", "Home color", Page.APPEARANCE, "Home screen colors", extra = "colour dock widgets app list background tone panel"),
+        Entry("see_through", "See-through", Page.APPEARANCE, "Home screen colors", extra = "transparency transparent opacity blur glass"),
         Entry("icon_shape", "Icon shape", Page.APPEARANCE, "Icons", "round square circle squircle"),
         Entry("icon_style", "Icon style", Page.APPEARANCE, "Icons", "themed dark light tinted monochrome"),
         Entry("badges", "Notification badges", Page.APPEARANCE, "Icons", "dots counts unread"),

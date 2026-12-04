@@ -121,7 +121,7 @@ class DrawerAdapter(
                     text = row.text
                     style(TextStyle.Secondary, p.onWallSecondary)
                 }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-                addView(Components.pillButton(context, row.action, p.accent, p.onAccent) { row.onAction() },
+                addView(Components.pillButton(context, row.action, p.homeAccent, p.onHomeAccent) { row.onAction() },
                     LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(38)))
             }
             // App rows are used again as the list scrolls and changes, with new apps in them; only

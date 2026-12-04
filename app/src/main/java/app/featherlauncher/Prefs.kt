@@ -20,6 +20,15 @@ class Prefs(context: Context) {
         get() = sp.getInt("accent_color", 0)
         set(value) = sp.edit().putInt("accent_color", value).apply()
 
+    /** A chosen home tone for the dock, widgets, app list and search; 0 means follow the wallpaper. */
+    var homeColor: Int
+        get() = sp.getInt("home_color", 0)
+        set(value) = sp.edit().putInt("home_color", value).apply()
+
+    var seeThrough: SeeThrough
+        get() = runCatching { SeeThrough.valueOf(sp.getString("see_through", null)!!) }.getOrDefault(SeeThrough.LITTLE)
+        set(value) = sp.edit().putString("see_through", value.name).apply()
+
     var themeMode: ThemeMode
         get() = runCatching { ThemeMode.valueOf(sp.getString("theme_mode", null)!!) }.getOrDefault(ThemeMode.SYSTEM)
         set(value) = sp.edit().putString("theme_mode", value.name).apply()

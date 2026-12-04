@@ -16,6 +16,16 @@ enum class ColorStyle(val label: String, val hue: Float, val saturation: Float) 
     ROSE("Rose", 340f, 0.45f),
 }
 
+/**
+ * How much of the wallpaper shows through the home screen's colors: [piece] for the dock, widgets
+ * and search bar, [panel] for the app list and search.
+ */
+enum class SeeThrough(val label: String, val piece: Int, val panel: Int) {
+    NONE("None", 0xFF, 0xFF),
+    LITTLE("A little", 0xE6, 0xFA),
+    MORE("More", 0xB3, 0xD9),
+}
+
 enum class ThemeMode(val label: String) { SYSTEM("Match phone"), LIGHT("Light"), DARK("Dark") }
 
 /**
@@ -29,10 +39,10 @@ class Palette(
     val dark: Boolean,
     val wallpaperIsLight: Boolean = false,
     /** The wallpaper's own color, for things drawn on the wallpaper; the accent preset doesn't change it. */
-    wallHue: Float = hue,
-    wallSaturation: Float = saturation,
+    val wallHue: Float = hue,
+    val wallSaturation: Float = saturation,
     /** How light the wallpaper is overall. */
-    wallLightness: Float = 0.3f,
+    val wallLightness: Float = 0.3f,
     /** Feather's own screens: Feather blue for buttons, switches and ticks, whatever the accent setting is. */
     brand: Brand? = null,
     /** The accent chosen for the home screen (Appearance, Accent color), for Feather's widgets. */
@@ -40,9 +50,10 @@ class Palette(
     homeSaturation: Float = saturation,
     /** How much dark mode dims the wallpaper (0 to 1). The home screen's colors sit on it, so they dim with it. */
     val dim: Float = 0f,
+    val seeThrough: SeeThrough = SeeThrough.LITTLE,
 ) {
     /** Everything it's made from: two made from the same are the same colors. */
-    private val madeFrom = listOf(hue, saturation, dark, wallpaperIsLight, wallHue, wallSaturation, wallLightness, brand != null, homeHue, homeSaturation, dim)
+    private val madeFrom = listOf(hue, saturation, dark, wallpaperIsLight, wallHue, wallSaturation, wallLightness, brand != null, homeHue, homeSaturation, dim, seeThrough)
 
     /** A home screen color under the wallpaper's dimming, as if the dimming lay over both. */
     private fun dimmed(c: Int) = if (dim <= 0f) c else Color.argb(Color.alpha(c),
@@ -51,19 +62,17 @@ class Palette(
     fun sameAs(other: Palette) = madeFrom == other.madeFrom
 
     /**
-     * Surfaces on the wallpaper (app list, search, dock, tab bar, folders) follow Smart Launcher,
-     * measured over many wallpapers: the wallpaper's hue at a fixed, gentle saturation and a
-     * fixed lightness, nearly solid. Dark for most wallpapers; light when the wallpaper is light.
+     * The home tone's strength and depth. A quiet wallpaper (most photos) gives a gentle tint of
+     * its color, deep and dark, as Smart Launcher does; a light one gives a light tone. The more
+     * colorful the wallpaper, the more of its color the tone keeps and the lighter it gets, up to
+     * a rich mid tone, so a strong red stays red instead of turning near black.
      */
     private val lightWall = wallpaperIsLight
-    /**
-     * A bright, colorful wallpaper that isn't light enough for dark text. The usual near-black
-     * surfaces look like a hole in it, so they take a richer, lighter tone of its color instead.
-     */
-    private val vividWall = !lightWall && wallLightness > 0.42f && wallSaturation > 0.3f
-    private val wallSat = if (vividWall) (wallSaturation * 0.95f).coerceAtMost(0.62f) else (wallSaturation * 1.5f).coerceAtMost(0.28f)
+    private val colorful = if (lightWall) 0f else ((wallSaturation - 0.3f) / 0.3f).coerceIn(0f, 1f)
+    private val wallSat = lerp((wallSaturation * 1.5f).coerceAtMost(0.28f), (wallSaturation * 0.9f).coerceAtMost(0.6f), colorful)
     /** How light the deep surfaces (app list, search, folders) are when the wallpaper isn't light. */
-    private val deep = if (vividWall) 0.29f else 0.13f
+    private val deep = lerp(0.13f, (wallLightness * 0.75f).coerceIn(0.2f, 0.32f), colorful)
+    private fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t
 
     val accent = brand?.accent ?: if (dark) hsl(hue, saturation.coerceIn(0.35f, 0.75f), 0.74f) else hsl(hue, saturation.coerceIn(0.40f, 0.80f), 0.42f)
     val onAccent = brand?.onAccent ?: if (dark) hsl(hue, 0.45f, 0.14f) else Color.WHITE
@@ -90,9 +99,9 @@ class Palette(
      *   of a widget, a button in a card).
      * - Text and quiet text on all of them; the accent, and text on the accent.
      */
-    private val pieceAlpha = 0xE6
+    private val pieceAlpha = seeThrough.piece
     /** The app list's background: the wallpaper's hue, deep and nearly solid, so little shows through. */
-    val drawer = dimmed(if (lightWall) hsl(wallHue, wallSat * 1.25f, 0.86f, 0xFA) else hsl(wallHue, wallSat, deep, if (vividWall) 0xEB else 0xFA))
+    val drawer = dimmed(if (lightWall) hsl(wallHue, wallSat * 1.25f, 0.86f, seeThrough.panel) else hsl(wallHue, wallSat, deep, seeThrough.panel))
     val piece = dimmed(if (lightWall) hsl(wallHue, wallSat * 1.1f, 0.93f, pieceAlpha) else hsl(wallHue, wallSat, deep + 0.09f, pieceAlpha))
     val pieceHigh = dimmed(if (lightWall) hsl(wallHue, wallSat * 1.2f, 0.84f, pieceAlpha) else hsl(wallHue, wallSat * 0.9f, deep + 0.18f, pieceAlpha))
     /** The dock, tab bar and search bar. */
@@ -122,6 +131,9 @@ class Palette(
     val widgetAccentFill = pieceHigh
     val onWidgetAccentFill = onWall
     val onWidgetAccent = if (lightWall) Color.WHITE else hsl(homeHue, 0.60f, 0.15f)
+    /** The home screen's accent, for what stands out on the app list and search (a selected tab, a button). */
+    val homeAccent = widgetAccent
+    val onHomeAccent = onWidgetAccent
 
     val text = if (dark) Color.WHITE else 0xFF1B1C1F.toInt()
     val textSecondary = if (dark) 0xB8FFFFFF.toInt() else 0xB31B1C1F.toInt()
@@ -137,7 +149,8 @@ class Palette(
                 .filter { rgbToHsl(it)[1] > 0.08f }
         }
 
-        fun from(context: Context, style: ColorStyle, mode: ThemeMode, accentColor: Int = 0): Palette {
+        /** [homeColor]: the home tone to use instead of the one set in Appearance (0 follows the wallpaper). */
+        fun from(context: Context, style: ColorStyle, mode: ThemeMode, accentColor: Int = 0, homeColor: Int? = null): Palette {
             val dark = when (mode) {
                 ThemeMode.LIGHT -> false
                 ThemeMode.DARK -> true
@@ -148,8 +161,10 @@ class Palette(
             val custom = if (accentColor != 0) rgbToHsl(accentColor) else null
             val hue = custom?.get(0) ?: if (style == ColorStyle.WALLPAPER) seed[0] else style.hue
             val saturation = custom?.get(1)?.coerceAtLeast(0.35f) ?: if (style == ColorStyle.WALLPAPER) seed[1] else style.saturation
-            val dim = DarkMode.wallpaperDim(context, Prefs(context))
-            return Palette(hue, saturation, dark, wallpaperIsLight, seed[0], seed[1], seed[2], dim = dim)
+            val prefs = Prefs(context)
+            val tone = (homeColor ?: prefs.homeColor).takeIf { it != 0 }?.let(::rgbToHsl)
+            return Palette(hue, saturation, dark, wallpaperIsLight, tone?.get(0) ?: seed[0], tone?.get(1) ?: seed[1], seed[2],
+                dim = DarkMode.wallpaperDim(context, prefs), seeThrough = prefs.seeThrough)
         }
 
         /**
@@ -161,9 +176,8 @@ class Palette(
          */
         fun feather(context: Context, mode: ThemeMode, style: ColorStyle = ColorStyle.WALLPAPER, accentColor: Int = 0): Palette {
             val home = from(context, style, mode, accentColor)
-            val (seed, wallpaperIsLight) = wallpaper(context)
-            return Palette(BRAND_HUE, 0.06f, home.dark, wallpaperIsLight, seed[0], seed[1], seed[2], Brand(home.dark),
-                home.hue, home.saturation, DarkMode.wallpaperDim(context, Prefs(context)))
+            return Palette(BRAND_HUE, 0.06f, home.dark, home.wallpaperIsLight, home.wallHue, home.wallSaturation, home.wallLightness,
+                Brand(home.dark), home.hue, home.saturation, home.dim, home.seeThrough)
         }
 
         /** The hue of Feather blue, which Feather's own surfaces are faintly tinted with. */

@@ -442,7 +442,7 @@ class SettingsActivity : Activity() {
         content.addView(spacer())
         content.addView(Components.group(this, p, listOf(
             pageRow(p, Page.APPEARANCE,
-                "${prefs.themeMode.label} · ${if (prefs.accentColor == 0) "Match wallpaper" else accentName()}"),
+                "${prefs.themeMode.label} · ${if (prefs.homeColor == 0 && prefs.accentColor == 0) "Colors from wallpaper" else "Your colors"}"),
             // A page of its own, next to Appearance, as on Pixel, Samsung and iPhone.
             Components.row(this, p, SettingsIndex.iconOf(null), "Wallpaper", subtitle = CurrentWallpaper.name(this),
                 chevron = true, inset = Ui.SPACE_L, iconColor = SettingsIndex.colorOf(p, null)) {
@@ -564,9 +564,20 @@ class SettingsActivity : Activity() {
                     build()
                 }
             },
-            Components.row(this, p, 0, "Accent color",
-                accentName(), chevron = true, inset = Ui.SPACE_L,
+        )))
+        content.addView(heading(p, "Home screen colors"))
+        content.addView(spacer())
+        content.addView(Components.group(this, p, listOf(
+            Components.row(this, p, 0, "Home color", colorName(prefs.homeColor), chevron = true, inset = Ui.SPACE_L,
+                trailing = Components.dot(this, homeTone)) { homeColorSheet() },
+            Components.row(this, p, 0, "Accent color", colorName(prefs.accentColor), chevron = true, inset = Ui.SPACE_L,
                 trailing = Components.dot(this, userAccent)) { accentSheet() },
+            Components.row(this, p, 0, "See-through", prefs.seeThrough.label, chevron = true, inset = Ui.SPACE_L) {
+                Components.choiceSheet(this, p, overlays, "See-through", SeeThrough.entries.map { it.label to null }, prefs.seeThrough.ordinal) {
+                    prefs.seeThrough = SeeThrough.entries[it]
+                    build()
+                }
+            },
         )))
         content.addView(heading(p, "Icons"))
         content.addView(spacer())
@@ -634,61 +645,80 @@ class SettingsActivity : Activity() {
     }
 
     /** The accent the home screen uses, which the Accent color setting picks; Settings itself is in Feather blue. */
-    private val userAccent get() = Palette.from(this, prefs.colorStyle, prefs.themeMode, prefs.accentColor).accent
+    private val userAccent get() = Palette.from(this, prefs.colorStyle, prefs.themeMode, prefs.accentColor).homeAccent
 
     /**
-     * Accent color: round swatches, as Pixel shows its colors, in three groups. Wallpaper colors
-     * (the first one follows the wallpaper when it changes, the others keep that color), a few
-     * other colors, and any color on the slider. Each swatch shows the accent over the lighter
-     * color Feather fills things with, so it looks as it will in the app.
+     * Accent color: round swatches, as Pixel shows its colors. Each shows the accent over the home
+     * tone, as the clock's digits sit on a widget.
      */
-    private fun accentSheet() {
+    private fun accentSheet() = colorSheet("Accent color", prefs.accentColor, userAccent) { color ->
+        val look = Palette.from(this, ColorStyle.WALLPAPER, prefs.themeMode, color)
+        look.homeAccent to (look.piece or OPAQUE)
+    }.let { show -> show { prefs.accentColor = it } }
+
+    /**
+     * Home color: the one tone of the dock, widgets, search bar, app list and search. Each swatch
+     * shows that tone's two steps: the dock and widgets over the app list.
+     */
+    private fun homeColorSheet() = colorSheet("Home color", prefs.homeColor, homeTone, neutral = true) { color ->
+        val look = Palette.from(this, prefs.colorStyle, prefs.themeMode, prefs.accentColor, homeColor = color)
+        (look.piece or OPAQUE) to (look.drawer or OPAQUE)
+    }.let { show -> show { prefs.homeColor = it } }
+
+    /**
+     * A sheet of colors in three groups: the wallpaper's (the first one follows the wallpaper when
+     * it changes, the others keep that color), a few others, and any color on the slider.
+     * [halves] gives the two colors a swatch is drawn in. Returns a function that opens it and
+     * saves the picked color with the one it's given.
+     */
+    private fun colorSheet(title: String, chosen: Int, current: Int, neutral: Boolean = false,
+                           halves: (Int) -> Pair<Int, Int>): ((Int) -> Unit) -> Unit = { save ->
         val p = palette
-        val mode = prefs.themeMode
-        val chosen = prefs.accentColor
-        val wallColors = Palette.wallpaperColors(this)
-        fun swatch(color: Int, description: String) =
-            Triple(color, description, Palette.from(this, ColorStyle.WALLPAPER, mode, color))
+        fun swatch(color: Int, description: String) = Triple(color, description, halves(color))
+        val pick: (Int) -> Unit = { color ->
+            save(color)
+            overlays.dismiss()
+            build()
+        }
         val wallpaper = listOf(swatch(0, "Match wallpaper")) +
-            wallColors.mapIndexed { i, c -> swatch(c, "Wallpaper color ${i + 1}") }
-        val others = ACCENT_PRESETS.map { (name, hue) -> swatch(presetColor(hue), name) }
+            Palette.wallpaperColors(this).mapIndexed { i, c -> swatch(c, "Wallpaper color ${i + 1}") }
+        val others = (if (neutral) listOf(swatch(NEUTRAL, "Neutral")) else emptyList()) +
+            ACCENT_PRESETS.map { (name, hue) -> swatch(presetColor(hue), name) }
         val column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(0, 0, 0, dp(Ui.SPACE_L))
             addView(Components.sectionLabel(this@SettingsActivity, p, "Wallpaper colors").apply { setPadding(paddingLeft, 0, paddingRight, paddingBottom) })
-            swatchRows(p, wallpaper, chosen).forEach(::addView)
+            swatchRows(p, wallpaper, chosen, pick).forEach(::addView)
             addView(Components.sectionLabel(this@SettingsActivity, p, "Other colors"))
-            swatchRows(p, others, chosen).forEach(::addView)
+            swatchRows(p, others, chosen, pick).forEach(::addView)
             addView(Components.sectionLabel(this@SettingsActivity, p, "Custom color"))
-            addView(Components.hueSlider(this@SettingsActivity, if (chosen != 0) chosen else userAccent) { color ->
-                prefs.accentColor = color
-                overlays.dismiss()
-                build()
-            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(32)).apply {
-                setMargins(dp(Ui.SPACE_XL), dp(Ui.SPACE_XS), dp(Ui.SPACE_XL), 0)
-            })
+            addView(Components.hueSlider(this@SettingsActivity, if (chosen != 0 && chosen != NEUTRAL) chosen else current) { pick(it) },
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(32)).apply {
+                    setMargins(dp(Ui.SPACE_XL), dp(Ui.SPACE_XS), dp(Ui.SPACE_XL), 0)
+                })
         }
         val scroll = ScrollView(this).apply {
             isVerticalScrollBarEnabled = false
             addView(column)
         }
-        overlays.showSheet("Accent color", scroll, scrollable = scroll)
+        overlays.showSheet(title, scroll, scrollable = scroll)
         column.post { column.findFocus() ?: column.findViewWithTag<View>(SELECTED)?.requestFocus() }
     }
 
+    /** The home tone in use, for the slider to start on. */
+    private val homeTone get() = Palette.from(this, prefs.colorStyle, prefs.themeMode, prefs.accentColor).piece or OPAQUE
+
     /** [swatches] in rows of five, the same width on every row so the rows line up. */
-    private fun swatchRows(p: Palette, swatches: List<Triple<Int, String, Palette>>, chosen: Int): List<View> =
+    private fun swatchRows(p: Palette, swatches: List<Triple<Int, String, Pair<Int, Int>>>, chosen: Int, pick: (Int) -> Unit): List<View> =
         swatches.chunked(SWATCHES_PER_ROW).map { row ->
             LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 setPadding(dp(Ui.SPACE_L), 0, dp(Ui.SPACE_L), 0)
                 repeat(SWATCHES_PER_ROW) { i ->
                     val cell = FrameLayout(this@SettingsActivity)
-                    row.getOrNull(i)?.let { (color, description, look) ->
-                        cell.addView(swatchView(p, look, color == chosen, description, follows = color == 0) {
-                            prefs.accentColor = color
-                            overlays.dismiss()
-                            build()
+                    row.getOrNull(i)?.let { (color, description, halves) ->
+                        cell.addView(swatchView(p, halves.first, halves.second, color == chosen, description, follows = color == 0) {
+                            pick(color)
                         }, FrameLayout.LayoutParams(dp(SWATCH), dp(SWATCH), Gravity.CENTER))
                     }
                     addView(cell, LinearLayout.LayoutParams(0, dp(SWATCH + Ui.SPACE_M), 1f))
@@ -701,7 +731,7 @@ class SettingsActivity : Activity() {
      * The one that [follows] the wallpaper has the wallpaper icon on the line between the two
      * halves, each half of the icon in the other half's color.
      */
-    private fun swatchView(p: Palette, look: Palette, selected: Boolean, description: String, follows: Boolean, onPick: () -> Unit): View =
+    private fun swatchView(p: Palette, top: Int, bottom: Int, selected: Boolean, description: String, follows: Boolean, onPick: () -> Unit): View =
         object : View(this) {
             private val icon = if (!follows) null else getDrawable(R.drawable.ic_wallpaper)?.mutate()
             private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
@@ -715,9 +745,9 @@ class SettingsActivity : Activity() {
             override fun onDraw(canvas: android.graphics.Canvas) {
                 val inset = dp(if (selected) 6 else 3).toFloat()
                 oval.set(inset, inset, width - inset, height - inset)
-                paint.color = look.accent
+                paint.color = top
                 canvas.drawArc(oval, 180f, 180f, true, paint)
-                paint.color = look.accentSurface
+                paint.color = bottom
                 canvas.drawArc(oval, 0f, 180f, true, paint)
                 if (selected) canvas.drawCircle(width / 2f, height / 2f, width / 2f - dp(1), ring)
                 icon?.let {
@@ -725,10 +755,13 @@ class SettingsActivity : Activity() {
                     val cx = width / 2
                     val cy = height / 2
                     it.setBounds(cx - half, cy - half, cx + half, cy + half)
-                    for (top in listOf(true, false)) {
+                    for (upper in listOf(true, false)) {
                         canvas.save()
-                        if (top) canvas.clipRect(0, 0, width, cy) else canvas.clipRect(0, cy, width, height)
-                        it.setTint(if (top) look.accentSurface else look.accent)
+                        if (upper) canvas.clipRect(0, 0, width, cy) else canvas.clipRect(0, cy, width, height)
+                        // The other half's color, unless the two are too alike to see; then white or black.
+                        val half = if (upper) top else bottom
+                        val other = if (upper) bottom else top
+                        it.setTint(if (contrast(half, other) > 1.6f) other else if (android.graphics.Color.luminance(half) > 0.4) 0xFF1B1C1F.toInt() else android.graphics.Color.WHITE)
                         it.draw(canvas)
                         canvas.restore()
                     }
@@ -743,13 +776,19 @@ class SettingsActivity : Activity() {
             setOnClickListener { onPick() }
         }
 
+    private fun contrast(a: Int, b: Int): Float {
+        val la = android.graphics.Color.luminance(a or OPAQUE)
+        val lb = android.graphics.Color.luminance(b or OPAQUE)
+        return ((maxOf(la, lb) + 0.05) / (minOf(la, lb) + 0.05)).toFloat()
+    }
+
     /** A color from the [ACCENT_PRESETS] hue, made the way the custom color slider makes its colors. */
     private fun presetColor(hue: Float) = android.graphics.Color.HSVToColor(floatArrayOf(hue, 0.6f, 0.9f))
 
-    /** The accent color's name for its row in Appearance. */
-    private fun accentName(): String {
-        val c = prefs.accentColor
+    /** A color setting's name for its row in Appearance. */
+    private fun colorName(c: Int): String {
         return when {
+            c == NEUTRAL -> "Neutral"
             c == 0 -> "Match wallpaper"
             c in Palette.wallpaperColors(this) -> "Wallpaper color"
             else -> ACCENT_PRESETS.firstOrNull { presetColor(it.second) == c }?.first ?: "Custom"
@@ -1228,6 +1267,9 @@ class SettingsActivity : Activity() {
         private val ACCENT_PRESETS = listOf("Red" to 355f, "Orange" to 22f, "Yellow" to 45f, "Lime" to 95f, "Green" to 140f,
             "Teal" to 180f, "Blue" to 212f, "Indigo" to 240f, "Purple" to 275f, "Pink" to 330f)
         private const val SWATCHES_PER_ROW = 5
+        /** The Neutral home color: a gray, so the tone has no color at all. */
+        private const val NEUTRAL = 0xFF808080.toInt()
+        private const val OPAQUE = 0xFF000000.toInt()
         /** A swatch's size, in dp. */
         private const val SWATCH = 48
         /** The drawings in choice sheets: Theme, App list style. */

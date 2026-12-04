@@ -931,13 +931,13 @@ class HomeActivity : Activity(), HomeScreen.Host {
         chips.removeAllViews()
         options.forEach { c ->
             val selected = c?.id == chipCategory
-            val fg = if (selected) palette.drawer or 0xFF000000.toInt() else palette.onWall
+            val fg = if (selected) palette.onHomeAccent else palette.onWall
             chips.addView(LinearLayout(this).apply {
                 tag = c?.id
                 orientation = LinearLayout.HORIZONTAL
                 gravity = android.view.Gravity.CENTER_VERTICAL
                 setPadding(dp(if (c == null) 16 else 12), 0, dp(16), 0)
-                background = Ui.rounded(this@HomeActivity, if (selected) palette.onWall else palette.glass, Ui.RADIUS_PILL)
+                background = Ui.rounded(this@HomeActivity, if (selected) palette.homeAccent else palette.glass, Ui.RADIUS_PILL)
                 // On the filled (light) chip the ring takes the text's dark color so it still shows.
                 foreground = Ui.pressable(this@HomeActivity, Ui.RADIUS_PILL, focusColor = fg)
                 isFocusable = true
@@ -1159,7 +1159,7 @@ class HomeActivity : Activity(), HomeScreen.Host {
                 foreground = Ui.pressable(this@HomeActivity, Ui.RADIUS_L, focusColor = palette.onWall)
                 addView(ImageView(this@HomeActivity).apply {
                     setImageResource(if (selected) c.filledIconRes else c.iconRes)
-                    imageTintList = android.content.res.ColorStateList.valueOf(if (selected) palette.onWall else palette.onWallSecondary)
+                    imageTintList = android.content.res.ColorStateList.valueOf(if (selected) palette.homeAccent else palette.onWallSecondary)
                 }, FrameLayout.LayoutParams(dp(24), dp(24), android.view.Gravity.CENTER))
                 if (c.id in withNew) addView(View(this@HomeActivity).apply {
                     background = android.graphics.drawable.GradientDrawable().apply {
