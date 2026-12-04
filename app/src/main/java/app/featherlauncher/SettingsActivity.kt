@@ -572,11 +572,13 @@ class SettingsActivity : Activity() {
         content.addView(Components.group(this, p, listOf(
             Components.row(this, p, 0, "Home color", colorName(prefs.homeColor), chevron = true, inset = Ui.SPACE_L,
                 trailing = Components.dot(this, homeTone)) {
-                colorSheet("Home color", prefs.homeColor, homeTone) { prefs.homeColor = it }
+                colorSheet("Home color", prefs.homeColor,
+                    Palette.from(this, prefs.colorStyle, prefs.themeMode, prefs.accentColor, homeColor = 0).piece or OPAQUE) { prefs.homeColor = it }
             },
             Components.row(this, p, 0, "Accent color", colorName(prefs.accentColor), chevron = true, inset = Ui.SPACE_L,
                 trailing = Components.dot(this, userAccent)) {
-                colorSheet("Accent color", prefs.accentColor, userAccent) { prefs.accentColor = it }
+                colorSheet("Accent color", prefs.accentColor,
+                    Palette.from(this, prefs.colorStyle, prefs.themeMode, 0).homeAccent) { prefs.accentColor = it }
             },
             transparencyRow(p),
         )))
@@ -632,6 +634,19 @@ class SettingsActivity : Activity() {
         setImageBitmap(prefs.iconShape.render(drawable, dp(44), iconLook, DarkMode.tint(this@SettingsActivity, prefs), mono))
     }
 
+    /** An app's icon as the home screen draws it now: its shape and style (for the preview on Appearance). */
+    internal fun renderIcon(drawable: android.graphics.drawable.Drawable, size: Int, component: android.content.ComponentName): android.graphics.Bitmap {
+        val iconLook = when (prefs.iconLook) {
+            IconLookSetting.AUTO -> if (DarkMode.isDarkTheme(this, prefs)) IconLook.DARK else IconLook.NORMAL
+            IconLookSetting.LIGHT -> IconLook.NORMAL
+            IconLookSetting.DARK -> IconLook.DARK
+            IconLookSetting.TINTED -> IconLook.TINTED
+        }
+        val mono = if (iconLook == IconLook.TINTED && Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU)
+            IconLooks.monochromeOf(this, component) else null
+        return prefs.iconShape.render(drawable, size, iconLook, DarkMode.tint(this, prefs), mono)
+    }
+
     /** The accent the home screen uses, which the Accent color setting picks; Settings itself is in Feather blue. */
     private val userAccent get() = Palette.from(this, prefs.colorStyle, prefs.themeMode, prefs.accentColor).homeAccent
 
@@ -651,20 +666,27 @@ class SettingsActivity : Activity() {
 
     /**
      * Home color or Accent color: a Match wallpaper switch, then any color on a picker, with the
-     * wallpaper's own colors under it as quick choices. The preview above shows each change.
+     * wallpaper's own colors under it as quick choices. With Match wallpaper on, the picker moves to
+     * the color the wallpaper gives ([auto]) and fades, so turning it on visibly does something;
+     * touching the picker turns it off.
      */
-    private fun colorSheet(title: String, chosen: Int, current: Int, save: (Int) -> Unit) {
+    private fun colorSheet(title: String, chosen: Int, auto: Int, save: (Int) -> Unit) {
         val p = palette
         lateinit var picker: ColorPicker
         lateinit var match: FeatherSwitch
         fun use(color: Int) {
             save(color)
             match.checked = color == 0
+            if (color == 0) picker.show(auto)
+            picker.animate().alpha(if (color == 0) MATCHED_ALPHA else 1f).setDuration(150).start()
             refreshPreview()
         }
         val matchRow = Components.toggleRow(this, p, 0, "Match wallpaper", chosen == 0) { on -> use(if (on) 0 else picker.color) }
         match = (matchRow as ViewGroup).let { row -> (0 until row.childCount).map(row::getChildAt).filterIsInstance<FeatherSwitch>().first() }
-        picker = ColorPicker(this, if (chosen != 0) chosen else current) { color, done -> if (done) use(color) }
+        picker = ColorPicker(this, if (chosen != 0) chosen else auto) { color, done ->
+            picker.alpha = 1f
+            if (done) use(color)
+        }.apply { alpha = if (chosen == 0) MATCHED_ALPHA else 1f }
         val column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(0, 0, 0, dp(Ui.SPACE_L))
@@ -1205,6 +1227,8 @@ class SettingsActivity : Activity() {
         /** The other accent colors: names and hues, around the color wheel. */
         /** The most the Transparency slider goes to: past it, text on the dock and widgets is hard to read. */
         private const val MAX_TRANSPARENCY = 80
+        /** The color picker while Match wallpaper is on: faded, showing the wallpaper's color. */
+        private const val MATCHED_ALPHA = 0.4f
         private const val OPAQUE = 0xFF000000.toInt()
         /** A swatch's size, in dp. */
         private const val SWATCH = 48

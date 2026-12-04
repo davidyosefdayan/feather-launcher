@@ -11,10 +11,10 @@ import android.widget.LinearLayout
 import android.widget.TextView
 
 /**
- * The top of Appearance: a card with your wallpaper in it, showing off the colors set below it
- * with Feather's own pieces. The clock on the wallpaper, a calendar card with its weather tile
- * (the home color and the accent), and the search bar. Not a copy of your home screen: a few
- * things, big enough to see. Drawn again with every change.
+ * The top of Appearance: a card with your wallpaper in it, showing off everything set below it
+ * with Feather's own pieces. The calendar card with its weather tile (the home color and the
+ * accent) next to a folder, a row of your apps in your icon shape and style, and the search bar.
+ * Not a copy of your home screen: a few things, big enough to see. Drawn again with every change.
  *
  * Android doesn't let an app read the wallpaper, so the picture is the one Feather set (or Weather
  * or Photo Shuffle's), read off the main thread; when another app set it, the wallpaper's own
@@ -41,9 +41,14 @@ class AppearancePreview(private val s: SettingsActivity) {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(PAD + 4), dp(PAD), dp(PAD + 4), dp(PAD))
         }
-        column.addView(clockRow(), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        val apps = apps()
+        column.addView(LinearLayout(s).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(calendarCard(home), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+            addView(folder(home, apps.drop(APPS).take(4)), LinearLayout.LayoutParams(dp(ROW), dp(ROW)).apply { marginStart = dp(GAP) })
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(ROW)))
         column.addView(View(s), LinearLayout.LayoutParams(1, 0, 1f))
-        column.addView(calendarCard(home), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(ROW)))
+        column.addView(appRow(apps.take(APPS)), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         column.addView(View(s), LinearLayout.LayoutParams(1, 0, 1f))
         column.addView(searchBar(home), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(SEARCH)))
         card.addView(column, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -73,20 +78,6 @@ class AppearancePreview(private val s: SettingsActivity) {
                 into.setImageBitmap(bitmap)
             }
         }.start()
-    }
-
-    /** The time and date straight on the wallpaper, in white, as the clock shows them without a card. */
-    private fun clockRow() = LinearLayout(s).apply {
-        orientation = LinearLayout.HORIZONTAL
-        gravity = Gravity.BOTTOM
-        val now = java.util.Date()
-        addView(WidgetStyle.text(s, 34f, WidgetStyle.display).apply {
-            text = android.text.format.DateFormat.format(if (android.text.format.DateFormat.is24HourFormat(s)) "H:mm" else "h:mm", now)
-        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        addView(WidgetStyle.text(s, 14f, WidgetStyle.label).apply {
-            text = android.text.format.DateFormat.format("EEE, MMM d", now)
-            setPadding(0, 0, 0, dp(4))
-        })
     }
 
     /** Feather's calendar card: today in the card's colors, and the weather tile in the accent. */
@@ -128,6 +119,58 @@ class AppearancePreview(private val s: SettingsActivity) {
         }, LinearLayout.LayoutParams(dp(ROW - 12), dp(ROW - 12)))
     }
 
+    /** A folder on the home screen: the home color with four of your apps in it, small. */
+    private fun folder(home: Palette, apps: List<AppEntry>) = android.widget.GridLayout(s).apply {
+        columnCount = 2
+        background = Ui.rounded(s, home.folderFill, CARD_RADIUS - 4)
+        val icon = dp(MINI)
+        val pad = (dp(ROW) - 2 * icon - dp(4)) / 2
+        setPadding(pad, pad, pad, pad)
+        apps.forEachIndexed { i, app ->
+            addView(ImageView(s).apply { setImageBitmap(render(app, icon)) }, android.widget.GridLayout.LayoutParams().apply {
+                width = icon
+                height = icon
+                if (i % 2 == 1) leftMargin = dp(4)
+                if (i >= 2) topMargin = dp(4)
+            })
+        }
+    }
+
+    /** Four of your apps straight on the wallpaper, as the home screen shows them, with their names if those are on. */
+    private fun appRow(apps: List<AppEntry>) = LinearLayout(s).apply {
+        orientation = LinearLayout.HORIZONTAL
+        val names = s.prefs.showLabels
+        apps.forEach { app ->
+            addView(LinearLayout(s).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+                addView(ImageView(s).apply { setImageBitmap(render(app, dp(ICON))) }, LinearLayout.LayoutParams(dp(ICON), dp(ICON)))
+                if (names) addView(WidgetStyle.text(s, 11f, WidgetStyle.label).apply {
+                    text = app.label
+                    maxLines = 1
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                    gravity = Gravity.CENTER
+                    setPadding(dp(2), dp(4), dp(2), 0)
+                }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        }
+    }
+
+    /** Apps to show: the dock's first, then common ones, then any. Only the eight shown are drawn. */
+    private fun apps(): List<AppEntry> {
+        val all = s.repo.apps
+        val docked = runCatching {
+            Workspace(s).items.filter { it.inDock && it.type == HomeItem.Type.APP }.sortedBy { it.x }
+                .mapNotNull { item -> all.firstOrNull { it.key == item.ref } }
+        }.getOrDefault(emptyList())
+        val common = listOf("dialer", "messag", "camera", "chrome", "maps", "photos", "gmail", "calendar")
+            .mapNotNull { part -> all.firstOrNull { it.packageName.contains(part) } }
+        return (docked + common + all).distinctBy { it.packageName }.take(APPS + 4)
+    }
+
+    private fun render(app: AppEntry, size: Int) =
+        runCatching { s.renderIcon(s.packageManager.getApplicationIcon(app.packageName), size, app.component) }.getOrNull()
+
     /** The search bar, as it sits at the top of the app list: the home color with its transparency. */
     private fun searchBar(home: Palette) = LinearLayout(s).apply {
         orientation = LinearLayout.HORIZONTAL
@@ -150,11 +193,16 @@ class AppearancePreview(private val s: SettingsActivity) {
 
     companion object {
         /** The card's height and corners, and the room inside it (dp). */
-        const val HEIGHT = 212
+        const val HEIGHT = 240
         const val RADIUS = 24
         const val PAD = 18
         const val ROW = 58
-        const val SEARCH = 48
+        const val SEARCH = 44
+        const val GAP = 10
+        const val ICON = 44
+        const val MINI = 20
+        /** How many apps are in the row; four more go in the folder. */
+        const val APPS = 4
         const val CARD_RADIUS = 20
     }
 }
