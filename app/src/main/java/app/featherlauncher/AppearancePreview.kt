@@ -34,6 +34,9 @@ class AppearancePreview(private val s: SettingsActivity) {
         val picture = ImageView(s).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
         card.addView(picture, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         loadWallpaper(picture)
+        // Dark mode's dimming, over the picture as it is on the home screen.
+        card.addView(View(s).apply { setBackgroundColor(android.graphics.Color.BLACK); alpha = home.dim },
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
         val column = LinearLayout(s).apply {
             orientation = LinearLayout.VERTICAL
