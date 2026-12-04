@@ -54,7 +54,7 @@ class LimitActivity : Activity() {
         window.setDecorFitsSystemWindows(false)
         limits = AppLimits.get(this)
         val prefs = Prefs(this)
-        palette = Palette.from(this, prefs.colorStyle, prefs.themeMode, prefs.accentColor)
+        palette = Palette.feather(this, prefs.themeMode)
         read(intent)
         build()
 

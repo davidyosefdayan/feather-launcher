@@ -90,20 +90,26 @@ class DrawerAdapter(
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(Ui.SPACE_L), dp(Ui.SPACE_L), dp(Ui.SPACE_S), dp(Ui.SPACE_XS))
+                // The same height with or without "Show more", so a section's title doesn't jump
+                // down when its button appears as you type.
                 addView(TextView(context).apply {
                     text = row.text
                     style(TextStyle.Section, p.onWallSecondary)
-                }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                    gravity = Gravity.CENTER_VERTICAL
+                }, LinearLayout.LayoutParams(0, dp(TITLE_HEIGHT), 1f))
                 if (row.action != null) {
                     addView(TextView(context).apply {
                         text = row.action
                         style(TextStyle.Label, p.onWall)
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-                        setPadding(dp(Ui.SPACE_M), dp(6), dp(Ui.SPACE_M), dp(6))
+                        gravity = Gravity.CENTER
+                        // A little extra at the end: at some screen densities the text draws a
+                        // little wider than it measures, and its last letter was cut off.
+                        setPadding(dp(Ui.SPACE_M), 0, dp(Ui.SPACE_M + 4), 0)
                         background = Ui.pressable(context, Ui.RADIUS_PILL, focusColor = p.onWall)
                         isFocusable = true
                         setOnClickListener { row.onAction?.invoke() }
-                    })
+                    }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(TITLE_HEIGHT)))
                 }
             }
             is Row.Person -> person(row.contact, p)
@@ -382,6 +388,9 @@ class DrawerAdapter(
     private fun dp(value: Int) = Ui.dp(context, value)
 
     companion object {
+        /** A section title's row, with or without its button (dp). */
+        private const val TITLE_HEIGHT = 32
+
         const val COLS = 4
         /** Contacts' pictures kept in memory (small thumbnails). */
         private const val PHOTOS = 60

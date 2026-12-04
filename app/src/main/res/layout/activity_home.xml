@@ -91,6 +91,18 @@
                 android:scaleType="center"
                 android:src="@drawable/ic_close"
                 android:visibility="gone" />
+
+            <!-- In the clear button's place while nothing is typed: opens Search settings, as
+                 Smart Launcher's search bar does. -->
+            <ImageView
+                android:id="@+id/search_settings"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:layout_gravity="end|center_vertical"
+                android:contentDescription="Search settings"
+                android:focusable="true"
+                android:scaleType="center"
+                android:src="@drawable/ic_settings" />
         </FrameLayout>
 
         <LinearLayout

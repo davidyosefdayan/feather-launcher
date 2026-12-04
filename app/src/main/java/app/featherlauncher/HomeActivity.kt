@@ -73,6 +73,7 @@ class HomeActivity : Activity(), HomeScreen.Host {
     private var mediaFor: String? = null
     private lateinit var searchIcon: ImageView
     private lateinit var searchClear: ImageView
+    private lateinit var searchSettings: ImageView
     private lateinit var categories: Categories
     /** Category chosen with the chips; null is All. */
     private var category: String? = null
@@ -109,6 +110,7 @@ class HomeActivity : Activity(), HomeScreen.Host {
         smartSearch = SmartSearch(this) { startSafely(it) }
         searchIcon = findViewById(R.id.search_icon)
         searchClear = findViewById(R.id.search_clear)
+        searchSettings = findViewById(R.id.search_settings)
         overlays = Overlays(findViewById(R.id.root)) { palette }
         shortcuts = Shortcuts(this)
         categories = Categories(this)
@@ -164,7 +166,11 @@ class HomeActivity : Activity(), HomeScreen.Host {
         super.onDestroy()
     }
 
-    private fun currentPalette() = Palette.from(this, prefs.colorStyle, prefs.themeMode, prefs.accentColor)
+    /**
+     * Things on the wallpaper (app list, dock, folders, search) take the wallpaper's colors from it;
+     * menus and sheets are Feather's own, so their buttons and highlights are Feather blue.
+     */
+    private fun currentPalette() = Palette.feather(this, prefs.themeMode, prefs.colorStyle, prefs.accentColor)
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
@@ -220,6 +226,8 @@ class HomeActivity : Activity(), HomeScreen.Host {
         searchIcon.imageTintList = android.content.res.ColorStateList.valueOf(palette.onWallSecondary)
         searchClear.imageTintList = android.content.res.ColorStateList.valueOf(palette.onWallSecondary)
         searchClear.background = Ui.pressable(this, Ui.RADIUS_PILL, focusColor = palette.onWall)
+        searchSettings.imageTintList = android.content.res.ColorStateList.valueOf(palette.onWallSecondary)
+        searchSettings.background = Ui.pressable(this, Ui.RADIUS_PILL, focusColor = palette.onWall)
         // With the keypad, the search bar (not the text box in it) holds the highlight, with the same
         // ring as everything else; see openSearch.
         findViewById<View>(R.id.search_bar).apply {
@@ -529,6 +537,7 @@ class HomeActivity : Activity(), HomeScreen.Host {
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
             override fun afterTextChanged(s: Editable?) {
                 searchClear.visibility = if (s.isNullOrEmpty()) View.GONE else View.VISIBLE
+                searchSettings.visibility = if (s.isNullOrEmpty()) View.VISIBLE else View.GONE
                 expanded.clear()
                 updateResults()
             }
@@ -538,6 +547,9 @@ class HomeActivity : Activity(), HomeScreen.Host {
             true
         }
         searchClear.setOnClickListener { search.setText("") }
+        searchSettings.setOnClickListener {
+            startActivity(Intent(this, SettingsActivity::class.java).putExtra(SettingsActivity.EXTRA_PAGE, SettingsActivity.Page.SEARCH.name))
+        }
         findViewById<View>(R.id.drawer_search).setOnClickListener { openSearch() }
         findViewById<View>(R.id.drawer_more).setOnClickListener { appListMenu(it) }
 
@@ -2005,10 +2017,10 @@ class HomeActivity : Activity(), HomeScreen.Host {
         if (from == null || from === list || from === focusPark) return moveInList(true)
         val bar = findViewById<View>(R.id.search_bar)
         if (from === bar && direction == View.FOCUS_RIGHT) {
-            if (searchClear.visibility == View.VISIBLE) searchClear.requestFocusFromTouch()
+            listOf(searchClear, searchSettings).firstOrNull { it.visibility == View.VISIBLE }?.requestFocusFromTouch()
             return
         }
-        if (from === searchClear && direction == View.FOCUS_LEFT) {
+        if ((from === searchClear || from === searchSettings) && direction == View.FOCUS_LEFT) {
             bar.requestFocusFromTouch()
             return
         }
@@ -2197,9 +2209,6 @@ class HomeActivity : Activity(), HomeScreen.Host {
         MenuItem("Pages", R.drawable.ic_grid) { PagesScreen(this, home, homeScreen, overlays) { palette }.open() },
         MenuItem("Wallpaper", R.drawable.ic_wallpaper) { startActivity(Intent(this, WallpaperActivity::class.java)) },
         MenuItem("Settings", R.drawable.ic_settings, badge = Updates.get(this).available != null) { startActivity(Intent(this, SettingsActivity::class.java)) },
-        MenuItem("Share Feather", R.drawable.ic_share) {
-            startActivity(Intent(this, SettingsActivity::class.java).putExtra(SettingsActivity.EXTRA_PAGE, SettingsActivity.Page.SHARE.name))
-        }.takeIf { prefs.shareInMenu },
     )
 
     private fun appMenu(entry: AppEntry, row: View) {

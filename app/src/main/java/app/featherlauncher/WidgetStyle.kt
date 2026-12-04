@@ -42,20 +42,24 @@ object WidgetStyle {
         return ctx.getColor(id)
     }
 
-    /** A card's background, its text, and its quieter text. */
-    fun card() = system(android.R.color.system_accent2_800, android.R.color.system_accent2_50, 0xFF2B2D31.toInt())
-    fun onCard() = system(android.R.color.system_neutral1_50, android.R.color.system_neutral1_900, WHITE)
-    fun onCardQuiet() = system(android.R.color.system_neutral2_200, android.R.color.system_neutral2_700, SOFT_WHITE)
-    /** The accent, for what matters most on a card. */
-    fun accent() = system(android.R.color.system_accent1_200, android.R.color.system_accent1_600, 0xFFA8C7FA.toInt())
-    /** A softer accent fill, and text on it. */
+    /**
+     * A card's background, its text, and its quieter text: the wallpaper's color, from the home
+     * screen's [Palette], so widgets match the dock and app list (see [Palette.widgetCard]).
+     * Android's own Material You colors are only used before the home screen has its colors.
+     */
+    fun card() = palette()?.widgetCard ?: system(android.R.color.system_accent2_800, android.R.color.system_accent2_50, 0xFF2B2D31.toInt())
+    fun onCard() = palette()?.onWidget ?: system(android.R.color.system_neutral1_50, android.R.color.system_neutral1_900, WHITE)
+    fun onCardQuiet() = palette()?.onWidgetQuiet ?: system(android.R.color.system_neutral2_200, android.R.color.system_neutral2_700, SOFT_WHITE)
+    /** The accent, for what matters most on a card: the home screen's accent. */
+    fun accent() = palette()?.widgetAccent ?: system(android.R.color.system_accent1_200, android.R.color.system_accent1_600, 0xFFA8C7FA.toInt())
     /** The third accent, a hue away from the first, for what should stand out from it (the analog clock's second hand). */
-    fun tertiary() = system(android.R.color.system_accent3_200, android.R.color.system_accent3_600, 0xFFEFB8C8.toInt())
+    fun tertiary() = palette()?.widgetTertiary ?: system(android.R.color.system_accent3_200, android.R.color.system_accent3_600, 0xFFEFB8C8.toInt())
 
-    fun accentFill() = system(android.R.color.system_accent1_700, android.R.color.system_accent1_100, 0xFF0B57D0.toInt())
-    fun onAccentFill() = system(android.R.color.system_accent1_100, android.R.color.system_accent1_900, WHITE)
+    /** A softer accent fill, and text on it. */
+    fun accentFill() = palette()?.widgetAccentFill ?: system(android.R.color.system_accent1_700, android.R.color.system_accent1_100, 0xFF0B57D0.toInt())
+    fun onAccentFill() = palette()?.onWidgetAccentFill ?: system(android.R.color.system_accent1_100, android.R.color.system_accent1_900, WHITE)
     /** Text and icons on a solid [accent] fill. */
-    fun onAccent() = system(android.R.color.system_accent1_800, android.R.color.system_accent1_0, 0xFF062E6F.toInt())
+    fun onAccent() = palette()?.onWidgetAccent ?: system(android.R.color.system_accent1_800, android.R.color.system_accent1_0, 0xFF062E6F.toInt())
 
     fun cardBackground(ctx: Context) = Ui.rounded(ctx, card(), radius)
 

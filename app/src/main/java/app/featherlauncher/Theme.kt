@@ -24,8 +24,8 @@ enum class ThemeMode(val label: String) { SYSTEM("Match phone"), LIGHT("Light"),
  * Text drawn straight on the wallpaper (clock, labels) stays white either way.
  */
 class Palette(
-    hue: Float,
-    saturation: Float,
+    val hue: Float,
+    val saturation: Float,
     val dark: Boolean,
     val wallpaperIsLight: Boolean = false,
     /** The wallpaper's own color, for things drawn on the wallpaper; the accent preset doesn't change it. */
@@ -33,9 +33,14 @@ class Palette(
     wallSaturation: Float = saturation,
     /** How light the wallpaper is overall. */
     wallLightness: Float = 0.3f,
+    /** Feather's own screens: Feather blue for buttons, switches and ticks, whatever the accent setting is. */
+    brand: Brand? = null,
+    /** The accent chosen for the home screen (Appearance, Accent color), for Feather's widgets. */
+    homeHue: Float = hue,
+    homeSaturation: Float = saturation,
 ) {
     /** Everything it's made from: two made from the same are the same colors. */
-    private val madeFrom = listOf(hue, saturation, dark, wallpaperIsLight, wallHue, wallSaturation, wallLightness)
+    private val madeFrom = listOf(hue, saturation, dark, wallpaperIsLight, wallHue, wallSaturation, wallLightness, brand != null, homeHue, homeSaturation)
 
     fun sameAs(other: Palette) = madeFrom == other.madeFrom
 
@@ -55,10 +60,10 @@ class Palette(
     private val deep = if (vividWall) 0.29f else 0.13f
     private val glassSat = if (vividWall) wallSat * 0.85f else wallSat * 0.48f
 
-    val accent = if (dark) hsl(hue, saturation.coerceIn(0.35f, 0.75f), 0.74f) else hsl(hue, saturation.coerceIn(0.40f, 0.80f), 0.42f)
-    val onAccent = if (dark) hsl(hue, 0.45f, 0.14f) else Color.WHITE
+    val accent = brand?.accent ?: if (dark) hsl(hue, saturation.coerceIn(0.35f, 0.75f), 0.74f) else hsl(hue, saturation.coerceIn(0.40f, 0.80f), 0.42f)
+    val onAccent = brand?.onAccent ?: if (dark) hsl(hue, 0.45f, 0.14f) else Color.WHITE
     /** A soft fill in the accent hue, for selected items. */
-    val accentSurface = if (dark) hsl(hue, minOf(saturation, 0.35f), 0.26f) else hsl(hue, minOf(saturation, 0.60f), 0.90f)
+    val accentSurface = brand?.soft ?: if (dark) hsl(hue, minOf(saturation, 0.35f), 0.26f) else hsl(hue, minOf(saturation, 0.60f), 0.90f)
 
     /** Popups, sheets and the app drawer. */
     // Pop-ups sit over apps of every color, so they stay nearly neutral: just a hint of the hue.
@@ -96,6 +101,22 @@ class Palette(
     val scrim = surface
     val stroke = 0
 
+    /*
+     * Feather's widgets, like Smart Launcher's: cards in the wallpaper's own color, the same family
+     * as the dock and app list, but deeper and richer so they read as solid, with the home screen's
+     * accent for what matters most (the clock's digits). A gray wallpaper gives gray cards.
+     */
+    private val cardSat = (wallSaturation * 1.3f).coerceAtMost(0.55f)
+    private val homeSat = if (homeSaturation < 0.08f) 0f else homeSaturation.coerceIn(0.45f, 0.85f)
+    val widgetCard = if (dark) hsl(wallHue, cardSat, 0.20f) else hsl(wallHue, cardSat * 0.9f, 0.92f)
+    val onWidget = if (dark) hsl(wallHue, 0.30f, 0.96f) else hsl(wallHue, 0.35f, 0.12f)
+    val onWidgetQuiet = if (dark) hsl(wallHue, 0.25f, 0.80f) else hsl(wallHue, 0.20f, 0.34f)
+    val widgetAccent = if (dark) hsl(homeHue, homeSat, 0.80f) else hsl(homeHue, homeSat, 0.40f)
+    val widgetTertiary = if (dark) hsl((homeHue + 60f) % 360f, homeSat, 0.78f) else hsl((homeHue + 60f) % 360f, homeSat, 0.42f)
+    val widgetAccentFill = if (dark) hsl(homeHue, homeSat * 0.75f, 0.36f) else hsl(homeHue, homeSat * 0.75f, 0.84f)
+    val onWidgetAccentFill = if (dark) hsl(homeHue, 0.50f, 0.93f) else hsl(homeHue, 0.50f, 0.14f)
+    val onWidgetAccent = if (dark) hsl(homeHue, 0.60f, 0.15f) else Color.WHITE
+
     val text = if (dark) Color.WHITE else 0xFF1B1C1F.toInt()
     val textSecondary = if (dark) 0xB8FFFFFF.toInt() else 0xB31B1C1F.toInt()
     val textTertiary = if (dark) 0x80FFFFFF.toInt() else 0x801B1C1F.toInt()
@@ -123,6 +144,23 @@ class Palette(
             val saturation = custom?.get(1)?.coerceAtLeast(0.35f) ?: if (style == ColorStyle.WALLPAPER) seed[1] else style.saturation
             return Palette(hue, saturation, dark, wallpaperIsLight, seed[0], seed[1], seed[2])
         }
+
+        /**
+         * Feather's own screens (Settings, Wallpaper, Photo Shuffle, App limits): once you're in them
+         * you're inside Feather, so they're in Feather's colors, as Smart Launcher's settings are in
+         * its own. Light or dark still follows the Theme setting; the accent is Feather blue, from the
+         * logo, and the surfaces are a cool gray with a hint of it. Things on the wallpaper keep the
+         * wallpaper's colors.
+         */
+        fun feather(context: Context, mode: ThemeMode, style: ColorStyle = ColorStyle.WALLPAPER, accentColor: Int = 0): Palette {
+            val home = from(context, style, mode, accentColor)
+            val (seed, wallpaperIsLight) = wallpaper(context)
+            return Palette(BRAND_HUE, 0.06f, home.dark, wallpaperIsLight, seed[0], seed[1], seed[2], Brand(home.dark),
+                home.hue, home.saturation)
+        }
+
+        /** The hue of Feather blue, which Feather's own surfaces are faintly tinted with. */
+        private const val BRAND_HUE = 210f
 
         /**
          * The wallpaper's average color (hue, saturation, lightness) and whether it's light. Asked of

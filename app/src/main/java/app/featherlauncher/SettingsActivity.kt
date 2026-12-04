@@ -216,7 +216,7 @@ class SettingsActivity : Activity() {
 
     /** Draws the whole page from the current settings; called again after every change. */
     internal fun build(scrollTo: Int? = null) {
-        palette = Palette.from(this, prefs.colorStyle, prefs.themeMode, prefs.accentColor)
+        palette = Palette.feather(this, prefs.themeMode)
         val p = palette
         val scrollY = scrollTo ?: if (::scroll.isInitialized) scroll.scrollY else 0
         root.removeAllViews()
@@ -329,6 +329,7 @@ class SettingsActivity : Activity() {
             gridPick = null
             open(Page.HOME)
         },
+        logo = current == Page.MAIN,
     ) { back() }
 
     /** The app grid size picked on its page, until Apply (null: the one in use). */
@@ -436,26 +437,34 @@ class SettingsActivity : Activity() {
         val limitsOn = AppLimits.get(this).limits.filter { it.enabled }
         val hiddenCount = prefs.hidden.size
         val keyCount = KeyShortcuts.get(this).list.size
+        // How everything looks; then the places Feather draws (home screen, app list, search);
+        // then what Feather does; then Feather itself.
         content.addView(spacer())
         content.addView(Components.group(this, p, listOf(
             pageRow(p, Page.APPEARANCE,
                 "${prefs.themeMode.label} · ${if (prefs.accentColor == 0) "Match wallpaper" else accentName()}"),
             // A page of its own, next to Appearance, as on Pixel, Samsung and iPhone.
             Components.row(this, p, SettingsIndex.iconOf(null), "Wallpaper", subtitle = CurrentWallpaper.name(this),
-                chevron = true, inset = Ui.SPACE_L) {
+                chevron = true, inset = Ui.SPACE_L, iconColor = SettingsIndex.colorOf(p, null)) {
                 startActivity(Intent(this, WallpaperActivity::class.java))
             },
+        )))
+        content.addView(spacer())
+        content.addView(Components.group(this, p, listOf(
             pageRow(p, Page.HOME, prefs.homeSize.label + if (prefs.showDock) "" else " · Dock off"),
             pageRow(p, Page.APP_LIST,
                 "${if (prefs.drawerCategories) "Categories" else "All apps"} · ${if (prefs.drawerGrid) "Grid" else "List"}"),
+            pageRow(p, Page.SEARCH, SearchSection.entries.filter { prefs.searchShows(it) }.let { on ->
+                when (on.size) { SearchSection.entries.size -> "All results"; 0 -> "Off"; else -> on.joinToString(", ") { it.title } }
+            }),
+        )))
+        content.addView(spacer())
+        content.addView(Components.group(this, p, listOf(
             pageRow(p, Page.CALENDAR, listOfNotNull(
                 prefs.chosenPlace?.name ?: "Current location",
                 prefs.secondCalendar.takeIf { it != SecondCalendar.NONE }?.let { "${it.label} date" },
                 if (prefs.dailyZmanim) "Zmanim" else "Sunrise and sunset",
             ).joinToString(" · ")),
-        )))
-        content.addView(spacer())
-        content.addView(Components.group(this, p, listOf(
             pageRow(p, Page.KEYS,
                 "Swipe down for ${if (prefs.swipeDownSearch) "Smart Search" else "notifications"}" +
                     when (keyCount) { 0 -> ""; 1 -> " · 1 shortcut"; else -> " · $keyCount shortcuts" }),
@@ -464,14 +473,11 @@ class SettingsActivity : Activity() {
                 !app.featherlauncher.keyboard.KeyboardSettings.isSelected(this) -> "Not in use"
                 else -> app.featherlauncher.keyboard.KeyboardSettings(this).languages.joinToString(", ") { it.englishName }
             }),
-            pageRow(p, Page.SEARCH, SearchSection.entries.filter { prefs.searchShows(it) }.let { on ->
-                when (on.size) { SearchSection.entries.size -> "All results"; 0 -> "Off"; else -> on.joinToString(", ") { it.title } }
-            }),
-            pageRow(p, Page.LIMITS,
-                if (limitsOn.isEmpty()) "Off" else limitsOn.joinToString(", ") { it.name }),
             pageRow(p, Page.NOTIFICATIONS, NotificationFilters.get(this).filters.count { it.enabled }.let {
                 if (it == 0) "No filters" else if (it == 1) "1 filter" else "$it filters"
             }),
+            pageRow(p, Page.LIMITS,
+                if (limitsOn.isEmpty()) "Off" else limitsOn.joinToString(", ") { it.name }),
             pageRow(p, Page.HIDDEN,
                 (if (hiddenCount == 0) "None" else "$hiddenCount apps") + if (prefs.hiddenPin != null) " · PIN on" else ""),
         )))
@@ -528,7 +534,8 @@ class SettingsActivity : Activity() {
     }
 
     private fun pageRow(p: Palette, page: Page, summary: String) =
-        Components.row(this, p, SettingsIndex.iconOf(page), page.title, subtitle = summary, chevron = true, inset = Ui.SPACE_L) {
+        Components.row(this, p, SettingsIndex.iconOf(page), page.title, subtitle = summary, chevron = true, inset = Ui.SPACE_L,
+            iconColor = SettingsIndex.colorOf(p, page)) {
             if (page == Page.HIDDEN && prefs.hiddenPin != null) PinPad.ask(this, palette, overlays, prefs.hiddenPin!!, "To change hidden apps") { open(page) }
             else open(page)
         }
@@ -544,6 +551,7 @@ class SettingsActivity : Activity() {
     // Every setting is a row showing its current value; tapping it opens the choices.
 
     private fun appearance(p: Palette) {
+        content.addView(AppearancePreview(this).build(Palette.feather(this, prefs.themeMode, prefs.colorStyle, prefs.accentColor)))
         content.addView(spacer())
         val shape = prefs.iconShape
         val look = prefs.iconLook
@@ -558,7 +566,7 @@ class SettingsActivity : Activity() {
             },
             Components.row(this, p, 0, "Accent color",
                 accentName(), chevron = true, inset = Ui.SPACE_L,
-                trailing = Components.dot(this, p.accent)) { accentSheet() },
+                trailing = Components.dot(this, userAccent)) { accentSheet() },
         )))
         content.addView(heading(p, "Icons"))
         content.addView(spacer())
@@ -612,7 +620,22 @@ class SettingsActivity : Activity() {
         setImageBitmap(prefs.iconShape.render(drawable, dp(44), iconLook, DarkMode.tint(this@SettingsActivity, prefs), mono))
     }
 
-    /** From the wallpaper (automatically), one of the wallpaper's own colors, or any color on the slider. */
+    /** An app's icon as the home screen draws it now: its shape and style (for the preview on Appearance). */
+    internal fun renderIcon(drawable: android.graphics.drawable.Drawable, size: Int, component: android.content.ComponentName): android.graphics.Bitmap {
+        val iconLook = when (prefs.iconLook) {
+            IconLookSetting.AUTO -> if (DarkMode.isDarkTheme(this, prefs)) IconLook.DARK else IconLook.NORMAL
+            IconLookSetting.LIGHT -> IconLook.NORMAL
+            IconLookSetting.DARK -> IconLook.DARK
+            IconLookSetting.TINTED -> IconLook.TINTED
+        }
+        val mono = if (iconLook == IconLook.TINTED && Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU)
+            IconLooks.monochromeOf(this, component) else null
+        return prefs.iconShape.render(drawable, size, iconLook, DarkMode.tint(this, prefs), mono)
+    }
+
+    /** The accent the home screen uses, which the Accent color setting picks; Settings itself is in Feather blue. */
+    private val userAccent get() = Palette.from(this, prefs.colorStyle, prefs.themeMode, prefs.accentColor).accent
+
     /**
      * Accent color: round swatches, as Pixel shows its colors, in three groups. Wallpaper colors
      * (the first one follows the wallpaper when it changes, the others keep that color), a few
@@ -637,7 +660,7 @@ class SettingsActivity : Activity() {
             addView(Components.sectionLabel(this@SettingsActivity, p, "Other colors"))
             swatchRows(p, others, chosen).forEach(::addView)
             addView(Components.sectionLabel(this@SettingsActivity, p, "Custom color"))
-            addView(Components.hueSlider(this@SettingsActivity, if (chosen != 0) chosen else p.accent) { color ->
+            addView(Components.hueSlider(this@SettingsActivity, if (chosen != 0) chosen else userAccent) { color ->
                 prefs.accentColor = color
                 overlays.dismiss()
                 build()
@@ -842,7 +865,7 @@ class SettingsActivity : Activity() {
     private fun system(p: Palette) {
         content.addView(spacer())
         content.addView(Components.group(this, p, listOf(
-            Components.row(this, p, SettingsIndex.iconOf(Page.MAIN, "backup"), "Backup and restore", chevron = true, inset = Ui.SPACE_L) { backupSheet() },
+            Components.row(this, p, SettingsIndex.iconOf(Page.MAIN, "backup"), "Backup and restore", chevron = true, inset = Ui.SPACE_L, iconColor = SettingsIndex.colorOf(p, Page.MAIN, "backup")) { backupSheet() },
             Updates.get(this).available.let { release ->
                 Components.row(this, p, SettingsIndex.iconOf(Page.MAIN, "updates"), "Updates",
                     // Where updates stand; the version itself is under the logo at the bottom.
@@ -851,24 +874,24 @@ class SettingsActivity : Activity() {
                         Updates.get(this).lastChecked > 0 -> "Up to date"
                         else -> null
                     },
-                    chevron = true, inset = Ui.SPACE_L, trailing = release?.let { Components.dot(this, p.accent) }) { updatesSheet() }
+                    chevron = true, inset = Ui.SPACE_L, iconColor = SettingsIndex.colorOf(p, Page.MAIN, "updates"), trailing = release?.let { Components.dot(this, p.accent) }) { updatesSheet() }
             },
             Components.row(this, p, SettingsIndex.iconOf(Page.PERMISSIONS), "Permissions", subtitle = Setup.summary(this),
-                chevron = true, inset = Ui.SPACE_L) { open(Page.PERMISSIONS) },
-            Components.row(this, p, SettingsIndex.iconOf(Page.MAIN, "phone_settings"), "Phone settings", chevron = true, inset = Ui.SPACE_L) {
+                chevron = true, inset = Ui.SPACE_L, iconColor = SettingsIndex.colorOf(p, Page.PERMISSIONS)) { open(Page.PERMISSIONS) },
+            Components.row(this, p, SettingsIndex.iconOf(Page.MAIN, "phone_settings"), "Phone settings", chevron = true, inset = Ui.SPACE_L, iconColor = SettingsIndex.colorOf(p, Page.MAIN, "phone_settings")) {
                 startSafely(Intent(Settings.ACTION_SETTINGS))
             },
         )))
         content.addView(spacer())
         content.addView(Components.group(this, p, listOf(
-            Components.row(this, p, SettingsIndex.iconOf(Page.MAIN, "setup"), "Run setup again", chevron = true, inset = Ui.SPACE_L) {
+            Components.row(this, p, SettingsIndex.iconOf(Page.MAIN, "setup"), "Run setup again", chevron = true, inset = Ui.SPACE_L, iconColor = SettingsIndex.colorOf(p, Page.MAIN, "setup")) {
                 OnboardingActivity.start(this)
             },
-            Components.row(this, p, SettingsIndex.iconOf(Page.FEEDBACK), "Send feedback", chevron = true, inset = Ui.SPACE_L) {
+            Components.row(this, p, SettingsIndex.iconOf(Page.FEEDBACK), "Send feedback", chevron = true, inset = Ui.SPACE_L, iconColor = SettingsIndex.colorOf(p, Page.FEEDBACK)) {
                 feedbackFocus = true
                 open(Page.FEEDBACK)
             },
-            Components.row(this, p, SettingsIndex.iconOf(Page.SHARE), "Share Feather", chevron = true, inset = Ui.SPACE_L) {
+            Components.row(this, p, SettingsIndex.iconOf(Page.SHARE), "Share Feather", chevron = true, inset = Ui.SPACE_L, iconColor = SettingsIndex.colorOf(p, Page.SHARE)) {
                 open(Page.SHARE)
             },
         )))

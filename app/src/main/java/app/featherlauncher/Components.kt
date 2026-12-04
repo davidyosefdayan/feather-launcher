@@ -118,6 +118,8 @@ object Components {
         trailing: View? = null,
         /** A second line under the label, for values too long to sit on the right. */
         subtitle: String? = null,
+        /** The icon's own color, as on Settings' main page, where each row's icon has one. */
+        iconColor: Int? = null,
         onClick: () -> Unit,
     ): View = LinearLayout(ctx).apply {
         orientation = LinearLayout.HORIZONTAL
@@ -129,7 +131,7 @@ object Components {
         // 0: no icon, for rows on a page about one thing, where icons would all look alike.
         if (icon != 0) addView(ImageView(ctx).apply {
             setImageResource(icon)
-            imageTintList = ColorStateList.valueOf(if (color == p.text) p.textSecondary else color)
+            imageTintList = ColorStateList.valueOf(iconColor ?: if (color == p.text) p.textSecondary else color)
         }, LinearLayout.LayoutParams(dp(ctx, 22), dp(ctx, 22)))
         addView(LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
@@ -228,13 +230,25 @@ object Components {
         close: Boolean = false,
         color: Int = p.text,
         action: View? = null,
+        /**
+         * A first page, like the main Settings page: Feather's quill in place of Back, as Smart
+         * Launcher shows its logo there. Android's own Back still leaves.
+         */
+        logo: Boolean = false,
         onNav: () -> Unit,
     ) = LinearLayout(ctx).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
         minimumHeight = dp(ctx, 64) + top
         setPadding(dp(ctx, Ui.SPACE_S), top, dp(ctx, Ui.SPACE_L), 0)
-        addView(ImageView(ctx).apply {
+        if (logo) addView(ImageView(ctx).apply {
+            setImageResource(R.drawable.ic_quill)
+            imageTintList = ColorStateList.valueOf(p.accent)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setPadding(dp(ctx, 10), dp(ctx, 10), dp(ctx, 10), dp(ctx, 10))
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }, LinearLayout.LayoutParams(dp(ctx, 48), dp(ctx, 48)))
+        else addView(ImageView(ctx).apply {
             setImageResource(if (close) R.drawable.ic_close else R.drawable.ic_arrow_back)
             imageTintList = ColorStateList.valueOf(color)
             scaleType = ImageView.ScaleType.CENTER_INSIDE

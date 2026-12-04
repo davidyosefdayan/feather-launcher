@@ -84,7 +84,7 @@ class WallpaperActivity : Activity() {
         @Suppress("DEPRECATION")
         window.setDecorFitsSystemWindows(false)
         val prefs = Prefs(this)
-        palette = Palette.from(this, prefs.colorStyle, prefs.themeMode, prefs.accentColor)
+        palette = Palette.feather(this, prefs.themeMode)
         root = FrameLayout(this).apply { setBackgroundColor(palette.surface) }
         overlays = Overlays(root) { palette }
         setContentView(root)
