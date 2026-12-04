@@ -25,9 +25,10 @@ class Prefs(context: Context) {
         get() = sp.getInt("home_color", 0)
         set(value) = sp.edit().putInt("home_color", value).apply()
 
-    var seeThrough: SeeThrough
-        get() = runCatching { SeeThrough.valueOf(sp.getString("see_through", null)!!) }.getOrDefault(SeeThrough.LITTLE)
-        set(value) = sp.edit().putString("see_through", value.name).apply()
+    /** How transparent the home screen's colors are, 0 to 100. */
+    var transparency: Int
+        get() = sp.getInt("transparency", Palette.DEFAULT_TRANSPARENCY)
+        set(value) = sp.edit().putInt("transparency", value).apply()
 
     var themeMode: ThemeMode
         get() = runCatching { ThemeMode.valueOf(sp.getString("theme_mode", null)!!) }.getOrDefault(ThemeMode.SYSTEM)

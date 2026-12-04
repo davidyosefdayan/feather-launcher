@@ -548,45 +548,6 @@ object Components {
         }
     }
 
-    /** A bar of every hue; dragging along it picks a color, shown in [preview]. */
-    fun hueSlider(ctx: Context, initial: Int, onChange: (Int) -> Unit): View = object : View(ctx) {
-        private val hsv = FloatArray(3).also { android.graphics.Color.colorToHSV(initial, it) }
-        private var hue = hsv[0]
-        private val bar = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
-        private val knob = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
-        private val ring = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-            style = android.graphics.Paint.Style.STROKE
-            strokeWidth = dp(ctx, 3).toFloat()
-            color = android.graphics.Color.WHITE
-        }
-        private fun colorAt(h: Float) = android.graphics.Color.HSVToColor(floatArrayOf(h, 0.6f, 0.9f))
-
-        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-            bar.shader = android.graphics.LinearGradient(0f, 0f, w.toFloat(), 0f,
-                IntArray(13) { colorAt(it * 30f) }, null, android.graphics.Shader.TileMode.CLAMP)
-        }
-
-        override fun onDraw(canvas: android.graphics.Canvas) {
-            val r = height / 2f
-            val track = dp(ctx, 12).toFloat()
-            canvas.drawRoundRect(r, r - track / 2, width - r, r + track / 2, track / 2, track / 2, bar)
-            val x = r + (width - 2 * r) * hue / 360f
-            knob.color = colorAt(hue)
-            canvas.drawCircle(x, r, r - dp(ctx, 3), knob)
-            canvas.drawCircle(x, r, r - dp(ctx, 3), ring)
-        }
-
-        @android.annotation.SuppressLint("ClickableViewAccessibility")
-        override fun onTouchEvent(event: android.view.MotionEvent): Boolean {
-            parent.requestDisallowInterceptTouchEvent(true)
-            val r = height / 2f
-            hue = ((event.x - r) / (width - 2 * r) * 360f).coerceIn(0f, 359f)
-            invalidate()
-            if (event.actionMasked == android.view.MotionEvent.ACTION_UP) onChange(colorAt(hue))
-            return true
-        }
-    }
-
     private fun dp(ctx: Context, value: Int) = Ui.dp(ctx, value)
 
     const val GROUP_RADIUS = 18
