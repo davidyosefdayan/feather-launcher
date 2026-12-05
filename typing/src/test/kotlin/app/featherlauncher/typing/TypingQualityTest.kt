@@ -145,4 +145,16 @@ class TypingQualityTest {
         println("resumed: ${c.choices}")
         assert("tomorrow" in c.choices)
     }
+
+    /** An emoji offered beside the words doesn't move which word Space puts in. */
+    @Test fun emojiKeepsTheFix() {
+        val p = predictor()
+        assumeTrue(p != null)
+        p!!.emoji = EmojiNames("🍕\tpizza\n😊\thappy\n", Blocklist.EMPTY)
+        val c = Composer(p)
+        c.before = listOf(Ngrams.START)
+        for (ch in "hapy") c.add(touch(ch))
+        println("hapy with emoji: ${c.choices}, picked ${c.picked}")
+        assert(c.finish().first == "happy")
+    }
 }

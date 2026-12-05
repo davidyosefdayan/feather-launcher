@@ -384,8 +384,9 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
     override fun onFinishInput() {
         finishTap()
         finishWord()
-        // The person's own address, typed in an email box, is offered first next time.
-        if (emailBox) {
+        // An address typed in an email box is offered first next time, unless the box asks for
+        // nothing to be learned.
+        if (emailBox && learning) {
             val ic = currentInputConnection
             val text = (ic?.getTextBeforeCursor(120, 0)?.toString().orEmpty() + ic?.getTextAfterCursor(120, 0)?.toString().orEmpty()).trim()
             if (EMAIL.matches(text)) TypingData.rememberEmail(this, text)

@@ -151,6 +151,8 @@ class Composer(var predictor: Predictor) {
         val at = minOf(2, choices.size)
         choices = choices.toMutableList().apply { add(at, emoji) }
         learnForms = learnForms.toMutableList().apply { add(at, "") }
+        // The word Space puts in stays the same word, wherever the emoji went.
+        if (picked >= at) picked++
     }
 
     /**
