@@ -17,6 +17,7 @@ import app.featherlauncher.typing.Composer
 import app.featherlauncher.typing.KeyPositions
 import app.featherlauncher.typing.Language
 import app.featherlauncher.typing.Letters
+import app.featherlauncher.typing.Ngrams
 import app.featherlauncher.typing.Slot
 import kotlin.math.roundToInt
 
@@ -51,6 +52,10 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
     private var password = false
     /** No suggestions or composing: passwords, email addresses, web addresses. */
     private var plain = false
+    /** A box for an email address: the bar offers addresses (the person's own, their contacts'). */
+    private var emailBox = false
+    /** The addresses the bar shows in an email box, for what's typed of one. */
+    private var emailChoices: List<String> = emptyList()
     private var learning = true
     private var autoCaps = false
     private var shift = TouchKeyboardView.Shift.OFF
@@ -75,6 +80,12 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
 
     /** Words to choose from after a word and a space, from what usually follows it. */
     private var nextWords: List<String> = emptyList()
+        set(value) { field = value; nextPicked = -1 }
+    /**
+     * The next word picked with Right on the D-pad, to go in with OK, or -1. Right goes into the
+     * next words and through them, Left back and out of them, as through a word's choices in T9.
+     */
+    private var nextPicked = -1
     private var lastWord: String? = null
     /** A space was put in after a word chosen from the bar; punctuation typed next goes before it. */
     private var autoSpace = false
@@ -226,15 +237,28 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
         val bar = bar ?: return
         val keys = keysOnScreen()
         val composing = !composer.isEmpty
+        // Something just copied is offered before the next words, which come back after it.
+        val clip = if (keys && !composing) clipboard.recent() else null
+        emailChoices = if (emailBox) emailsFor(emailTyped()) else emptyList()
+        touch?.likely = when {
+            plain -> emptyMap()
+            composing -> if (composer.isSwiped || composer.isSymbols) emptyMap() else composer.nextLetters
+            else -> Composer.letterOdds(nextWords, 0)
+        }
         bar.show(SuggestionBar.Content(
-            choices = if (composing) composer.choices else nextWords,
-            picked = if (composing) composer.picked else -1,
+            choices = when {
+                emailBox -> emailChoices
+                composing -> composer.choices
+                clip != null -> emptyList()
+                else -> shownNext()
+            },
+            picked = if (composing) composer.picked else if (clip == null && !emailBox) nextPicked else -1,
             typed = composer.typedChoice,
             status = if (keys) null else status(),
             hint = if (keys) null else hint(),
             keys = keys,
             voice = voice.isAvailable,
-            clip = if (keys && !composing && nextWords.isEmpty()) clipboard.recent() else null,
+            clip = clip,
             message = if (voice.listening) "Speak now" else voiceMessage,
             rightToLeft = language.rightToLeft,
             emojiOpen = keys && emojiShown,
@@ -309,6 +333,7 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
         password = cls == InputType.TYPE_CLASS_TEXT && variation in PASSWORDS ||
             cls == InputType.TYPE_CLASS_NUMBER && variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD
         val address = cls == InputType.TYPE_CLASS_TEXT && variation in ADDRESSES
+        emailBox = cls == InputType.TYPE_CLASS_TEXT && variation in EMAILS
         plain = password || address || cls == InputType.TYPE_NULL
         learning = !password && info.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING == 0
         autoCaps = cls == InputType.TYPE_CLASS_TEXT && !plain
@@ -334,6 +359,7 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         if (!hasKeypad) touchShown = true
+        if (composer.isEmpty && typing) offerNext()
         refresh()
         // Back from allowing the microphone: start listening as asked.
         // A moment later: the app may restart the text box as it comes back, which would stop it.
@@ -358,6 +384,12 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
     override fun onFinishInput() {
         finishTap()
         finishWord()
+        // The person's own address, typed in an email box, is offered first next time.
+        if (emailBox) {
+            val ic = currentInputConnection
+            val text = (ic?.getTextBeforeCursor(120, 0)?.toString().orEmpty() + ic?.getTextAfterCursor(120, 0)?.toString().orEmpty()).trim()
+            if (EMAIL.matches(text)) TypingData.rememberEmail(this, text)
+        }
         typing = false
         touchShown = false
         TypingData.saveNow()
@@ -376,7 +408,19 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
             autoSpace = false
             currentInputConnection?.finishComposingText()
         }
-        if (composer.isEmpty) updateShift()
+        // The cursor at the end of a word (deleted back to it, or put there): the word is taken
+        // up again with its suggestions, as on Gboard.
+        if (composer.isEmpty && newSelStart == newSelEnd && (resume || nextWords.isEmpty()) && !voice.listening && tapKey == -1) {
+            resume = false
+            if (resumeWord(newSelStart)) { showBar(); return }
+        }
+        resume = false
+        if (composer.isEmpty) {
+            updateShift()
+            // The cursor resting after a word, a delete, a tap in the text: what usually comes
+            // next there, so the bar is never empty while there's something to offer.
+            if (nextWords.isEmpty() && newSelStart == newSelEnd) offerNext()
+        }
         showBar()
     }
 
@@ -410,8 +454,7 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
         if (!composer.isEmpty) return
         nextWords = emptyList()
         lastCorrection = null
-        val before = currentInputConnection?.getTextBeforeCursor(48, 0)?.toString().orEmpty()
-        composer.previous = previousWord(before)
+        composer.before = wordsBefore()
         composer.caps = when (shift) {
             TouchKeyboardView.Shift.LOCK -> Composer.Caps.ALL
             TouchKeyboardView.Shift.ONCE -> Composer.Caps.FIRST
@@ -419,14 +462,47 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
         }
     }
 
-    /** The word just before [before], or null at the start of a sentence. */
-    private fun previousWord(before: String): String? {
-        val text = before.trimEnd(' ')
-        if (text.isEmpty() || text.last() in ".?!\n") return null
-        val end = text.length
-        var start = end
-        while (start > 0 && (text[start - 1].isLetter() || Letters.isJoiner(text[start - 1]))) start--
-        return text.substring(start, end).takeIf { it.isNotEmpty() && end == text.length }
+    /**
+     * The words before the cursor, for what usually comes next: up to two, the last one last,
+     * with [Ngrams.START] where a sentence starts. Empty after a number or a symbol.
+     */
+    private fun wordsBefore(text: String = currentInputConnection?.getTextBeforeCursor(64, 0)?.toString().orEmpty()): List<String> {
+        val out = ArrayList<String>()
+        var end = text.length
+        while (out.size < 2) {
+            var i = end
+            while (i > 0 && (text[i - 1] == ' ' || text[i - 1] in ",;:\"“”()")) i--
+            if (i == 0 || text[i - 1] in ".?!\n") { out.add(0, Ngrams.START); break }
+            var start = i
+            while (start > 0 && (text[start - 1].isLetter() || Letters.isJoiner(text[start - 1]))) start--
+            if (start == i) break
+            out.add(0, text.substring(start, i))
+            end = start
+        }
+        return out
+    }
+
+    /** What's typed of an email address before the cursor, back to a space or comma. */
+    private fun emailTyped(): String {
+        val text = currentInputConnection?.getTextBeforeCursor(120, 0)?.toString().orEmpty()
+        return text.substring(text.indexOfLast { it.isWhitespace() || it == ',' || it == ';' } + 1)
+    }
+
+    /** Addresses that start with [typed] (all of them for nothing typed yet), without the one already typed in full. */
+    private fun emailsFor(typed: String): List<String> = TypingData.emails(this)
+        .filter { it.startsWith(typed, ignoreCase = true) && !it.equals(typed, ignoreCase = true) }
+        .take(6)
+
+    /** The next words as the bar shows them and they go in: with a capital where Shift is on. */
+    private fun shownNext(): List<String> = when {
+        !language.cased || shift == TouchKeyboardView.Shift.OFF -> nextWords
+        shift == TouchKeyboardView.Shift.LOCK -> nextWords.map { it.uppercase() }
+        else -> nextWords.map { w -> if (w.none { it.isUpperCase() }) w.replaceFirstChar { it.uppercaseChar() } else w }
+    }
+
+    /** Offers what usually comes next, after a word is finished or where a sentence starts. */
+    private fun offerNext() {
+        nextWords = if (plain || numbersOnly) emptyList() else composer.predictor.next(wordsBefore(), 6, personal = learning)
     }
 
     private fun addToWord(slot: Slot) {
@@ -457,6 +533,9 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
         showBar()
     }
 
+    /** When Space last put in a space, for two in a row. */
+    private var lastSpace = 0L
+
     /** Puts the word being typed in the text box and learns it. Returns it, or null if there was none. */
     private fun finishWord(): String? {
         if (composer.isEmpty) return null
@@ -464,10 +543,18 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
         val literal = composer.literal
         val corrected = !composer.usesKeys && !composer.isSwiped && word != literal && learnAs.isNotEmpty()
         currentInputConnection?.commitText(word, 1)
-        // An emoji chosen in place of a word isn't learned.
+        // An emoji chosen in place of a word isn't learned. A word that's not in the word list
+        // is learned as one of their own only when it's surely meant: picked as typed, or typed
+        // three times with nothing to fix it to. A likely typo left in isn't learned at all.
+        val p = composer.predictor
         if (learning && learnAs.isNotEmpty()) {
-            composer.predictor.learn(learnAs, composer.previous)
-            TypingData.changed()
+            val inList = p.isWord(learnAs)
+            val typo = !inList && word == literal && composer.hasFix && !composer.typedPicked
+            if (!typo) {
+                val sure = !inList && (composer.typedPicked || !composer.hasFix && p.user.count(learnAs) >= 2)
+                p.learn(learnAs, composer.previous, sure)
+                TypingData.changed()
+            }
         }
         composer.clear()
         lastWord = word
@@ -479,10 +566,28 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
     /** A space: finishes the word, and offers what usually comes next. */
     private fun space() {
         finishTap()
+        val ic = currentInputConnection
+        // Two spaces after a word: a period and a space, as on other keyboards. Not on the
+        // number keys, where 0 is space and is pressed twice for other things.
+        val now = android.os.SystemClock.uptimeMillis()
+        if (composer.isEmpty && keysOnScreen() && !plain && (autoSpace || now - lastSpace < DOUBLE_SPACE_MS)) {
+            val before = ic?.getTextBeforeCursor(2, 0)?.toString().orEmpty()
+            if (before.length == 2 && before[1] == ' ' && (before[0].isLetterOrDigit() || before[0] in ")\"'”’")) {
+                ic?.deleteSurroundingText(1, 0)
+                ic?.commitText(". ", 1)
+                lastSpace = 0
+                autoSpace = false
+                offerNext()
+                updateShift()
+                showBar()
+                return
+            }
+        }
         val word = finishWord()
-        currentInputConnection?.commitText(" ", 1)
+        ic?.commitText(" ", 1)
+        lastSpace = now
         autoSpace = false
-        nextWords = if (word != null && learning) composer.predictor.next(word, 6) else emptyList()
+        offerNext()
         updateShift()
         showBar()
     }
@@ -521,12 +626,18 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
             }
             return
         }
-        // Right after a word was corrected on Space: back to what was typed.
+        // Right after a word was corrected on Space: back to what was typed, which is then
+        // surely meant, so it's not corrected again.
         lastCorrection?.let { (word, literal) ->
             lastCorrection = null
             if (ic.getTextBeforeCursor(word.length + 1, 0)?.toString() == "$word ") {
                 ic.deleteSurroundingText(word.length + 1, 0)
+                val previous = wordsBefore().lastOrNull()?.takeIf { it != Ngrams.START }
                 ic.commitText(literal, 1)
+                if (learning) {
+                    composer.predictor.learn(literal, previous, sure = true)
+                    TypingData.changed()
+                }
                 return
             }
         }
@@ -541,11 +652,42 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
                 before.length - chars.preceding(before.length).coerceAtLeast(0)
             }
             ic.deleteSurroundingText(n.coerceAtLeast(1), 0)
+            // Deleted back to the end of a word: it's taken up again, with its suggestions, once
+            // the text box says where the cursor is.
+            resume = true
         } else {
             ic.commitText("", 1)
         }
         updateShift()
         showBar()
+    }
+
+    /** A character was just deleted: the word it leaves the cursor at is taken up again. */
+    private var resume = false
+
+    /**
+     * Takes up the word just before the cursor at [at] again, as if it were being typed, so the
+     * bar offers its suggestions and fixes, as on Gboard. Not inside a word, or in a plain box.
+     */
+    private fun resumeWord(at: Int): Boolean {
+        if (plain || !composer.isEmpty || at < 0) return false
+        val ic = currentInputConnection ?: return false
+        val after = ic.getTextAfterCursor(1, 0)?.toString().orEmpty()
+        if (after.isNotEmpty() && (after[0].isLetter() || Letters.isJoiner(after[0]))) return false
+        val text = ic.getTextBeforeCursor(64, 0)?.toString().orEmpty()
+        var start = text.length
+        while (start > 0 && (text[start - 1].isLetter() || Letters.isJoiner(text[start - 1]))) start--
+        val word = text.substring(start)
+        if (word.isEmpty() || word.length > 32 || !word[0].isLetter() || at < word.length) return false
+        composer.before = wordsBefore(text.substring(0, start))
+        composer.resume(word)
+        // Taken out and put back as the word being typed, the way every letter typed goes in:
+        // marking the text that's there as the word isn't kept by every app.
+        ic.beginBatchEdit()
+        ic.deleteSurroundingText(word.length, 0)
+        ic.setComposingText(composer.text(), 1)
+        ic.endBatchEdit()
+        return true
     }
 
     private fun enter() {
@@ -555,7 +697,7 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
         nextWords = emptyList()
         val action = enterAction()
         if (action != EditorInfo.IME_ACTION_NONE) ic.performEditorAction(action)
-        else sendKeyChar('\n')
+        else { sendKeyChar('\n'); offerNext() }
         updateShift()
         showBar()
     }
@@ -628,8 +770,26 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
                 showWord()
                 used += keyCode
                 return true
+            } else if (composer.isEmpty && tapKey == -1 && nextWords.isNotEmpty() && !emailBox && clipboard.recent() == null) {
+                // The next words: Right into them and on, Left back, and from the first out of
+                // them, so Left still moves the cursor when none is picked.
+                val forward = (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) != language.rightToLeft
+                val moved = when {
+                    forward -> { nextPicked = minOf(nextPicked + 1, nextWords.lastIndex); true }
+                    nextPicked >= 0 -> { nextPicked--; true }
+                    else -> false
+                }
+                if (moved) {
+                    showBar()
+                    used += keyCode
+                    return true
+                }
             }
-            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> if (!composer.isEmpty || tapKey != -1) {
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> if (composer.isEmpty && tapKey == -1 && nextPicked >= 0 && nextPicked < nextWords.size) {
+                onChoice(nextPicked)
+                used += keyCode
+                return true
+            } else if (!composer.isEmpty || tapKey != -1) {
                 finishTap()
                 val isWord = !composer.isEmpty && !composer.isSymbols
                 val word = finishWord()
@@ -637,7 +797,7 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
                 if (isWord && word != null) {
                     currentInputConnection?.commitText(" ", 1)
                     autoSpace = true
-                    nextWords = if (learning) composer.predictor.next(word, 6) else emptyList()
+                    offerNext()
                     showBar()
                 }
                 updateShift()
@@ -647,6 +807,7 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
             KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> {
                 finishTap()
                 finishWord()
+                nextPicked = -1
             }
         }
         return super.onKeyDown(keyCode, event)
@@ -857,6 +1018,7 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
         if (plain) {
             currentInputConnection?.commitText(c.toString(), 1)
             if (shift == TouchKeyboardView.Shift.ONCE) setShift(TouchKeyboardView.Shift.OFF)
+            if (emailBox) showBar()
             return
         }
         addToWord(Slot.touch(c, near))
@@ -910,7 +1072,7 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
         val before = ic.getTextBeforeCursor(1, 0)?.toString().orEmpty()
         if (before.isNotEmpty() && !before.last().isWhitespace() && before.last() !in "([{\"“'‘/@#-") ic.commitText(" ", 1)
         startWord()
-        val words = composer.predictor.glide(x, y, keys, composer.previous)
+        val words = composer.predictor.glide(x, y, keys, composer.before)
         if (words.isNotEmpty()) {
             composer.swipe(words)
             if (shift == TouchKeyboardView.Shift.ONCE) setShift(TouchKeyboardView.Shift.OFF)
@@ -956,8 +1118,32 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
         getSystemService(InputMethodManager::class.java).showInputMethodPicker()
     }
 
+    /** A word on the bar held: if it's something learned (one of their words, or what they write next), it's forgotten. */
+    override fun onChoiceHeld(index: Int) {
+        if (emailBox || emojiSearch != null) return
+        val word = (if (composer.isEmpty) nextWords.getOrNull(index) else composer.choices.getOrNull(index)) ?: return
+        val p = composer.predictor
+        if (p.isKnown(word) && p.user.count(word) == 0) return
+        p.forget(word)
+        TypingData.changed()
+        if (composer.isEmpty) offerNext() else composer.refresh()
+        voiceMessage = "Won't suggest “$word”"
+        main.removeCallbacks(clearVoiceMessage)
+        main.postDelayed(clearVoiceMessage, 2_000)
+        showBar()
+    }
+
     override fun onChoice(index: Int) {
         val ic = currentInputConnection ?: return
+        if (emailBox) {
+            val email = emailChoices.getOrNull(index) ?: return
+            ic.beginBatchEdit()
+            ic.deleteSurroundingText(emailTyped().length, 0)
+            ic.commitText(email, 1)
+            ic.endBatchEdit()
+            showBar()
+            return
+        }
         emojiSearch?.let { query ->
             val emoji = foundEmoji(query.toString()).getOrNull(index) ?: return
             RecentEmoji.remember(this, emoji)
@@ -970,10 +1156,15 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
             finishWord()
             lastCorrection = null
         } else {
-            val word = nextWords.getOrNull(index) ?: return
+            val learnAs = nextWords.getOrNull(index) ?: return
+            val word = shownNext().getOrNull(index) ?: learnAs
+            val previous = wordsBefore().lastOrNull()?.takeIf { it != Ngrams.START }
+            // Right after a word or a mark with no space yet: the space goes in first.
+            val before = ic.getTextBeforeCursor(1, 0)?.toString().orEmpty()
+            if (before.isNotEmpty() && !before.last().isWhitespace() && before.last() !in "([{\"“'‘/@#-") ic.commitText(" ", 1)
             ic.commitText(word, 1)
             if (learning) {
-                composer.predictor.learn(word, lastWord)
+                composer.predictor.learn(learnAs, previous)
                 TypingData.changed()
             }
             lastWord = word
@@ -981,7 +1172,7 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
         // A word chosen from the bar gets its space, as on other keyboards.
         ic.commitText(" ", 1)
         autoSpace = true
-        nextWords = if (learning) composer.predictor.next(lastWord ?: "", 6) else emptyList()
+        offerNext()
         updateShift()
         showBar()
     }
@@ -1141,6 +1332,9 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
     // endregion
 
     companion object {
+        /** Two spaces this close together make a period. */
+        private const val DOUBLE_SPACE_MS = 1_500L
+        private val EMAIL = Regex("[^@\\s]+@[^@\\s]+\\.[^@\\s]+")
         /** Set by the app when it starts. */
         @Volatile var host: KeyboardHost? = null
 
@@ -1171,6 +1365,7 @@ class FeatherKeyboard : InputMethodService(), TouchKeyboardView.Listener, Sugges
             InputType.TYPE_TEXT_VARIATION_PASSWORD, InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD,
             InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD,
         )
+        private val EMAILS = setOf(InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS, InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS)
         private val ADDRESSES = setOf(
             InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS, InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS,
             InputType.TYPE_TEXT_VARIATION_URI,

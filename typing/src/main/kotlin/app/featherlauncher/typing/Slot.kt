@@ -16,6 +16,9 @@ class Slot private constructor(
     /** A touch on the screen, which can be read as a nearby key. */
     val touched: Boolean = false,
 ) {
+    /** The letter typed or touched, folded; a number key's first letter. */
+    val letter: Char get() = letters.firstOrNull() ?: shown
+
     /** The cost of reading this slot as [folded], or -1 if it can't be that letter. */
     fun cost(folded: Char): Int {
         for (i in letters.indices) if (letters[i] == folded) return costs[i]

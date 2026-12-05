@@ -16,8 +16,14 @@ interface KeyboardHost {
     /** Opens the keyboard's settings. */
     fun openSettings(context: Context) {}
 
-    /** Names to suggest as words, such as the person's contacts. Called off the main thread. */
+    /** Names to suggest as words, such as the person's contacts (full names). Called off the main thread. */
     fun names(context: Context): List<String> = emptyList()
+
+    /** Email addresses to offer in email boxes, such as the person's contacts'. Called off the main thread. */
+    fun emails(context: Context): List<String> = emptyList()
+
+    /** The names of the apps on the phone, to suggest and correct to as words. Called off the main thread. */
+    fun apps(context: Context): List<String> = emptyList()
 
     /**
      * Whether the last thing done on the phone was a touch (true) or a key press (false); null

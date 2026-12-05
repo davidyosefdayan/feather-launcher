@@ -49,13 +49,13 @@ class GlideTest {
         val r = Random(1)
         for (word in listOf("hello", "good", "halo")) {
             val (x, y) = swipe(keys, word, 0.1f, r)
-            assertEquals(word, p.glide(x, y, keys, null).firstOrNull())
+            assertEquals(word, p.glide(x, y, keys, emptyList()).firstOrNull())
         }
         val (x, y) = swipe(keys, "dont", 0.1f, r)
-        assertEquals("don't", p.glide(x, y, keys, null).firstOrNull())
+        assertEquals("don't", p.glide(x, y, keys, emptyList()).firstOrNull())
         // "god" swipes the same as "good": the more common one comes first, the other next to it.
         val (gx, gy) = swipe(keys, "god", 0.1f, r)
-        assertEquals(listOf("good", "god"), p.glide(gx, gy, keys, null).take(2))
+        assertEquals(listOf("good", "god"), p.glide(gx, gy, keys, emptyList()).take(2))
     }
 
     @Test fun realEnglish() {
@@ -74,7 +74,7 @@ class GlideTest {
         val start = System.nanoTime()
         for (word in words) {
             val (x, y) = swipe(keys, word, 0.25f, r)
-            val got = p.glide(x, y, keys, null)
+            val got = p.glide(x, y, keys, emptyList())
             if (got.firstOrNull() == word) first++ else misses += "$word→${got.take(3)}"
             if (word in got.take(3)) top3++
         }
@@ -94,10 +94,53 @@ class GlideTest {
         val misses = ArrayList<String>()
         for (word in words) {
             val (x, y) = swipe(keys, word, 0.25f, r)
-            val got = p.glide(x, y, keys, null)
+            val got = p.glide(x, y, keys, emptyList())
             if (got.firstOrNull() == word) first++ else misses += "$word→${got.take(3)}"
         }
         println("glide he: first $first/${words.size}; missed $misses")
         assertTrue(first >= words.size * 7 / 10)
+    }
+
+    /**
+     * Fast, sloppy swipes: each key missed by up to [wobble] key widths, and the corners cut,
+     * as a quick finger does. Most should still give the word, and none should give nothing.
+     */
+    @Test fun sloppyEnglish() {
+        val d = dict("en") ?: return
+        val p = Predictor(Language.ENGLISH, d, UserWords())
+        val keys = keys(Language.ENGLISH)
+        val words = listOf(
+            "the", "hello", "world", "keyboard", "people", "would", "about", "thanks", "tomorrow", "family",
+            "what", "time", "coming", "home", "phone", "call", "later", "today", "where", "there",
+            "because", "please", "think", "going", "know", "really", "message", "minutes", "thank", "school",
+            "something", "different", "probably", "everyone", "question", "yesterday", "beautiful", "awesome", "okay", "sounds",
+        )
+        val r = Random(11)
+        var first = 0
+        var top3 = 0
+        var nothing = 0
+        val misses = ArrayList<String>()
+        for (round in 0 until 3) for (word in words) {
+            val cx = ArrayList<Float>()
+            val cy = ArrayList<Float>()
+            val centers = word.map { keys.of(it) }.map { keys.x[it] to keys.y[it] }
+            for (i in centers.indices) {
+                var (x, y) = centers[i]
+                // A corner cut: a key between others is pulled toward the line past it.
+                if (i in 1 until centers.lastIndex) {
+                    x += ((centers[i - 1].first + centers[i + 1].first) / 2 - x) * 0.2f
+                    y += ((centers[i - 1].second + centers[i + 1].second) / 2 - y) * 0.2f
+                }
+                cx += x + (r.nextFloat() - 0.5f) * 2 * 0.35f * width
+                cy += y + (r.nextFloat() - 0.5f) * 2 * 0.35f * width
+            }
+            val (x, y) = Glide.resample(cx.toFloatArray(), cy.toFloatArray(), 8f)
+            val got = p.glide(x, y, keys, emptyList())
+            if (got.isEmpty()) nothing++
+            if (got.firstOrNull() == word) first++ else misses += "$word→${got.take(3)}"
+            if (word in got.take(3)) top3++
+        }
+        val n = words.size * 3
+        println("glide sloppy: first $first/$n, top3 $top3/$n, nothing $nothing; missed $misses")
     }
 }

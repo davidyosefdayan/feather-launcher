@@ -18,7 +18,7 @@ class FeatherApp : Application() {
     }
 }
 
-/** What the keyboard gets from the launcher: shortcuts for held keys, going back, settings, contact names and the theme's colors. */
+/** What the keyboard gets from the launcher: shortcuts for held keys, going back, settings, contact names and emails, app names and the theme's colors. */
 object KeyboardLink : KeyboardHost {
     /** Holding a key while typing does its Feather shortcut, as it does everywhere else. */
     override fun onKeyHeld(context: Context, keyCode: Int, app: String?): Boolean {
@@ -48,6 +48,24 @@ object KeyboardLink : KeyboardHost {
         }
         return names
     }
+
+    override fun emails(context: Context): List<String> {
+        if (context.checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) return emptyList()
+        val emails = ArrayList<String>()
+        runCatching {
+            context.contentResolver.query(
+                ContactsContract.CommonDataKinds.Email.CONTENT_URI, arrayOf(ContactsContract.CommonDataKinds.Email.ADDRESS), null, null, null,
+            )?.use { c -> while (c.moveToNext()) c.getString(0)?.trim()?.takeIf { '@' in it }?.let(emails::add) }
+        }
+        return emails.distinctBy { it.lowercase() }
+    }
+
+    override fun apps(context: Context): List<String> = runCatching {
+        context.getSystemService(android.content.pm.LauncherApps::class.java)
+            .getActivityList(null, android.os.Process.myUserHandle())
+            .map { it.label.toString() }
+            .distinct()
+    }.getOrDefault(emptyList())
 
     override fun lastWasTouch(): Boolean? = LastInput.lastWasTouch()
 

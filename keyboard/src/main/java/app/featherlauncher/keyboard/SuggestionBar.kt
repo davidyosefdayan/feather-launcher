@@ -34,6 +34,8 @@ class SuggestionBar(context: Context) : View(context) {
 
     interface Listener {
         fun onChoice(index: Int)
+        /** A word was held: to stop suggesting it. */
+        fun onChoiceHeld(index: Int) {}
         /** The label on the left (what the number keys type) was touched. */
         fun onStatus()
         fun onTool(tool: Tool)
@@ -120,6 +122,7 @@ class SuggestionBar(context: Context) : View(context) {
         textPaint.textSize = barHeight * 0.42f
         statusPaint.textSize = barHeight * 0.32f
         targets.clear()
+        holdTargets.clear()
         val c = content
         val l = listener
         val h = barHeight.toFloat()
@@ -235,6 +238,7 @@ class SuggestionBar(context: Context) : View(context) {
             if (at > -0.5f && at < count - 0.5f) {
                 val shown = RectF(maxOf(r.left, start), 0f, minOf(r.right, end), h)
                 target(shown) { listener?.onChoice(i) }
+                holdTargets += shown to i
             }
             // A line between words.
             if (i > 0) {
@@ -390,6 +394,17 @@ class SuggestionBar(context: Context) : View(context) {
     }
 
     private val slop = android.view.ViewConfiguration.get(context).scaledTouchSlop
+    /** The words on the bar that can be held, with which choice each is. */
+    private val holdTargets = ArrayList<Pair<RectF, Int>>()
+    private var heldDone = false
+    private var holdAt = -1
+    private val hold = Runnable {
+        if (holdAt >= 0 && !dragging) {
+            heldDone = true
+            performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+            listener?.onChoiceHeld(holdAt)
+        }
+    }
     private var downX = 0f
     private var dragFrom = 0f
     private var dragging = false
@@ -402,12 +417,17 @@ class SuggestionBar(context: Context) : View(context) {
                 downX = event.x
                 dragFrom = offset
                 dragging = false
+                heldDone = false
+                holdAt = holdTargets.firstOrNull { it.first.contains(event.x, event.y.coerceIn(0f, height - 1f)) }?.second ?: -1
+                removeCallbacks(hold)
+                if (holdAt >= 0) postDelayed(hold, android.view.ViewConfiguration.getLongPressTimeout().toLong())
                 canDrag = maxOffset > 0f && share > 0f && content.choices.isNotEmpty() && wordsArea.contains(event.x, event.y.coerceIn(0f, height - 1f))
             }
             MotionEvent.ACTION_MOVE -> if (canDrag) {
                 val dx = event.x - downX
                 if (!dragging && kotlin.math.abs(dx) > slop) {
                     dragging = true
+                    removeCallbacks(hold)
                     parent?.requestDisallowInterceptTouchEvent(true)
                 }
                 if (dragging) {
@@ -417,14 +437,16 @@ class SuggestionBar(context: Context) : View(context) {
                     invalidate()
                 }
             }
-            MotionEvent.ACTION_UP -> if (dragging) {
+            MotionEvent.ACTION_UP -> if (heldDone || run { removeCallbacks(hold); false }) {
+                heldDone = false
+            } else if (dragging) {
                 dragging = false
                 offset = kotlin.math.round(offset)
                 invalidate()
             } else {
                 targets.firstOrNull { it.first.contains(event.x, event.y.coerceIn(0f, height - 1f)) }?.second?.invoke()
             }
-            MotionEvent.ACTION_CANCEL -> if (dragging) {
+            MotionEvent.ACTION_CANCEL -> if (run { removeCallbacks(hold); dragging }) {
                 dragging = false
                 offset = kotlin.math.round(offset)
                 invalidate()

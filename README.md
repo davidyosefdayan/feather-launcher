@@ -273,6 +273,7 @@ Feather Keyboard's word lists and emoji names come from:
 - English: [Traditional T9](https://github.com/sspanak/tt9)'s list (Apache License 2.0), built from [SCOWL](http://wordlist.aspell.net).
 - Hebrew: Traditional T9's list, from [eyaler/hebrew_wordlists](https://github.com/eyaler/hebrew_wordlists) and Hspell (AGPL-3.0).
 - Yiddish: word counts from the [Leipzig Corpora Collection](https://wortschatz.uni-leipzig.de) (CC BY 4.0).
+- Next-word suggestions (English and Hebrew): counted from sentences in the [Leipzig Corpora Collection](https://wortschatz.uni-leipzig.de) (CC BY 4.0).
 - Emoji names: the [Unicode CLDR](https://cldr.unicode.org) annotations (Unicode License v3, in `keyboard/src/main/assets/emoji/LICENSE-unicode.txt`).
 
 Details are in [keyboard/dictionaries/README.md](keyboard/dictionaries/README.md).

@@ -14,6 +14,7 @@ import android.view.View
 import android.view.inputmethod.EditorInfo
 import app.featherlauncher.typing.KeyPositions
 import app.featherlauncher.typing.Language
+import app.featherlauncher.typing.Letters
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 
@@ -53,6 +54,12 @@ class TouchKeyboardView(context: Context) : View(context) {
     private var rows: List<List<Key>> = emptyList()
     /** Each key and where it is, worked out when the size or layout changes. */
     private val placed = ArrayList<Pair<Key, RectF>>()
+
+    /**
+     * How likely each letter (folded) is to be typed next, from the words that fit what's typed
+     * so far; empty when nothing says. Decides touches on the edge between two keys.
+     */
+    var likely: Map<Char, Float> = emptyMap()
 
     private val density = resources.displayMetrics.density
     private val gap = 4 * density
@@ -469,8 +476,9 @@ class TouchKeyboardView(context: Context) : View(context) {
         val l = listener ?: return
         when (key.kind) {
             Key.Kind.LETTER -> {
-                val c = if (shift != Shift.OFF && language.cased) key.char.uppercaseChar() else key.char
-                l.onLetter(c, near(key, x, y))
+                val meant = meant(key, x, y)
+                val c = if (shift != Shift.OFF && language.cased) meant.char.uppercaseChar() else meant.char
+                l.onLetter(c, near(meant, x, y))
             }
             Key.Kind.TEXT -> l.onText(key.label)
             Key.Kind.DELETE, Key.Kind.GAP -> Unit
@@ -482,6 +490,29 @@ class TouchKeyboardView(context: Context) : View(context) {
         // The key whose area (with the gaps around it) has the touch, or else the nearest.
         return placed.firstOrNull { (_, r) -> x >= r.left - gap / 2 && x <= r.right + gap / 2 && y >= r.top - gap / 2 && y <= r.bottom + gap / 2 }
             ?: placed.minByOrNull { (_, r) -> hypot(x - r.centerX(), y - r.centerY()) }
+    }
+
+    /**
+     * The key a touch on [key] at [x], [y] was most likely meant for: [key], or a letter next to it
+     * when the touch is near their edge, the word being typed needs that letter, and it hardly
+     * ever has this one. Fingers are wide; keys for likely letters are a little bigger, as on
+     * the iPhone.
+     */
+    private fun meant(key: Key, x: Float, y: Float): Key {
+        if (likely.isEmpty()) return key
+        val here = likely[Letters.fold(key.char)] ?: 0f
+        if (here >= 0.1f) return key
+        val unit = (width - gap) / 10f
+        var best = key
+        var bestOdds = 0f
+        for ((other, r) in placed) {
+            if (other === key || other.kind != Key.Kind.LETTER) continue
+            val d = hypot((x - r.centerX()) / unit, (y - r.centerY()) / rowHeight * 1.2f)
+            if (d > EDGE) continue
+            val odds = likely[Letters.fold(other.char)] ?: continue
+            if (odds > bestOdds && odds > 4 * (here + 0.02f)) { best = other; bestOdds = odds }
+        }
+        return best
     }
 
     /** The letters near a touch at [x], [y] on [key], each with how far it is: 2 close by, up to 4. */
@@ -502,3 +533,6 @@ class TouchKeyboardView(context: Context) : View(context) {
         stopHold()
     }
 }
+
+/** How near another key's center (in key widths) a touch can be read as that key, when it's far likelier. A touch on a key is at least half a key from its neighbors. */
+private const val EDGE = 0.72f

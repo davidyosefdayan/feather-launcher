@@ -15,8 +15,13 @@ class Composer(var predictor: Predictor) {
     /** Each choice as it's learned: as in the word lists, before capitals are added. */
     private var learnForms: List<String> = emptyList()
 
-    /** The word before this one, for what usually follows it; null at the start of a sentence. */
-    var previous: String? = null
+    /**
+     * The words before this one, for what usually follows them: up to two, the last one last,
+     * [Ngrams.START] at the start of a sentence.
+     */
+    var before: List<String> = emptyList()
+    /** The word just before this one, or null at the start of a sentence. */
+    val previous: String? get() = before.lastOrNull()?.takeIf { it != Ngrams.START }
     /**
      * Capitals for T9 words, set when the word starts (start of a sentence, Shift). Changed
      * during a T9 word, the word being typed changes with it.
@@ -32,6 +37,10 @@ class Composer(var predictor: Predictor) {
             update()
             if (was in choices.indices) { picked = was; pickedByHand = byHand }
         }
+
+    /** How likely each letter (folded) is to be typed next, from the words that fit so far. */
+    var nextLetters: Map<Char, Float> = emptyMap()
+        private set
 
     /** What the suggestion bar shows. */
     var choices: List<String> = emptyList()
@@ -65,6 +74,21 @@ class Composer(var predictor: Predictor) {
         update()
     }
 
+    /** Looks for the words again, as after one is forgotten; the word typed stays. */
+    fun refresh() {
+        if (!isEmpty && !isSwiped && !isSymbols) update()
+    }
+
+    /** Takes up [word], already in the text, again as the word being typed, letter by letter. */
+    fun resume(word: String) {
+        clear()
+        for (c in word) {
+            slots += Slot.letter(c)
+            typed.append(c)
+        }
+        if (slots.isNotEmpty()) update()
+    }
+
     fun removeLast() {
         if (slots.isEmpty()) return
         if (isSwiped || isSymbols) return clear()
@@ -74,6 +98,8 @@ class Composer(var predictor: Predictor) {
     }
 
     fun clear() {
+        nextLetters = emptyMap()
+        hasFix = false
         slots.clear()
         typed.setLength(0)
         learnForms = emptyList()
@@ -127,6 +153,26 @@ class Composer(var predictor: Predictor) {
         learnForms = learnForms.toMutableList().apply { add(at, "") }
     }
 
+    /**
+     * Email addresses that start with what's typed ("dav" → david@…), after the words, so an
+     * address can be put in anywhere, not only in email boxes. Not learned.
+     */
+    private fun addEmails() {
+        val typed = literal
+        if (typed.length < 2) return
+        val found = predictor.emails.filter { it.startsWith(typed, ignoreCase = true) }.take(2)
+        if (found.isEmpty()) return
+        choices = choices + found
+        learnForms = learnForms + found.map { "" }
+    }
+
+    /** Whether a word other than the letters as typed was a fix for them, at the last letter. */
+    var hasFix = false
+        private set
+
+    /** Whether the letters as typed were picked by hand from the bar, so they're surely meant. */
+    val typedPicked: Boolean get() = typedChoice == 0 && picked == 0 && pickedByHand
+
     /** Picks the choice at [index] by hand. */
     fun pick(index: Int) {
         if (index !in choices.indices) return
@@ -161,16 +207,17 @@ class Composer(var predictor: Predictor) {
     private fun update() {
         pickedByHand = false
         if (slots.isEmpty()) return clear()
-        val raw = predictor.suggest(slots, previous)
+        val raw = predictor.suggestions(slots, before)
+        nextLetters = if (usesKeys) emptyMap() else letterOdds(raw.filter { it.cost == 0 }.map { it.word }, slots.size)
         val shownCaps = when {
             usesKeys -> caps
             typed.length > 1 && typed.all { !it.isLetter() || it.isUpperCase() } -> Caps.ALL
             typed.first().isUpperCase() -> Caps.FIRST
             else -> Caps.NONE
         }
-        val words = raw.map { applyCaps(it, shownCaps) to it }.distinctBy { it.first }
+        val words = raw.map { applyCaps(it.word, shownCaps) to it }.distinctBy { it.first }
         if (usesKeys) {
-            val list = words.ifEmpty { listOf(applyCaps(literal, caps) to learnForm(literal)) }
+            val list = words.map { it.first to it.second.word }.ifEmpty { listOf(applyCaps(literal, caps) to learnForm(literal)) }
             choices = list.map { it.first }
             learnForms = list.map { it.second }
             picked = 0
@@ -178,15 +225,39 @@ class Composer(var predictor: Predictor) {
             return
         }
         // Typed letter by letter: the letters come first, then other words. Space puts in the
-        // best word instead when the letters aren't a word and a word of the same length fits,
-        // but only for touches, which can miss; letters spelled out in abc are meant.
+        // best word instead when the letters aren't a word and it's a fix for them (a mistake or
+        // two away, or the same letters: "im" is "I'm"), not just a longer word, but only for
+        // touches, which can miss; letters spelled out in abc are meant.
         val letters = literal
-        val others = words.filter { !it.first.equals(letters, ignoreCase = true) }
+        val others = words.filter { it.first != letters }
         choices = listOf(letters) + others.map { it.first }
-        learnForms = listOf(learnForm(letters)) + others.map { it.second }
-        val isWord = predictor.isKnown(letters) || words.size > others.size
-        val fix = others.firstOrNull()?.first?.takeIf { letterCount(it) == slots.size }
-        picked = if (!isWord && fix != null && slots.size >= 2 && slots.any { it.touched }) 1 else 0
+        learnForms = listOf(learnForm(letters)) + others.map { it.second.word }
+        val known = predictor.frequency(letters).takeIf { it > 0 }
+            ?: words.firstOrNull { it.first == letters }?.second?.frequency ?: 0
+        // The fix: the best word that's a whole word, near the best of all (a longer word the
+        // sentence calls for can come first, but Space doesn't put in a word not typed yet).
+        val top = others.firstOrNull()?.second?.score ?: 0
+        val fixes = others.withIndex().take(3).filter { (_, w) ->
+            val (shown, s) = w
+            s.whole && (s.cost > 0 || letterCount(shown) == slots.size) && kotlin.math.abs(letterCount(shown) - slots.size) <= 2 &&
+                s.score >= top - FIX_BEHIND
+        }
+        // The same letters with capitals ("i" is "I", "monday" is "Monday"), unless it's a rare
+        // name and a much more common word is a fix too ("abd" is "and", not "Abd").
+        val fixAt = fixes.firstOrNull { (_, w) ->
+            val (shown, s) = w
+            !shown.equals(letters, ignoreCase = true) ||
+                s.frequency >= 60 && fixes.none { (_, o) -> !o.first.equals(letters, ignoreCase = true) && o.second.frequency >= s.frequency + RARE_GAP }
+        }?.index ?: -1
+        val fix = others.getOrNull(fixAt)?.second
+        val case = others.getOrNull(fixAt)?.first?.equals(letters, ignoreCase = true) == true
+        // A word that's hardly used ("wierd", "calender") or the same letters without an
+        // apostrophe ("wont", "cant") is taken as a mistake for a much more common fix.
+        val mistake = known == 0 || fix != null && predictor.user.count(letters) == 0 && fix.frequency - known >= RARE_GAP &&
+            (fix.cost == 0 || known <= RARE && fix.cost <= 4)
+        picked = if (mistake && fix != null && (slots.size >= 2 || case) && slots.any { it.touched }) 1 + fixAt else 0
+        hasFix = fix != null
+        addEmails()
         addEmoji()
     }
 
@@ -197,5 +268,31 @@ class Composer(var predictor: Predictor) {
         // Only a word in small letters gets a capital: iPhone stays iPhone.
         caps == Caps.FIRST && word.none { it.isUpperCase() } -> word.replaceFirstChar { it.uppercaseChar() }
         else -> word
+    }
+
+    companion object {
+        /** A word this common or less (out of 255) is rare enough to be a mistake for a common one. */
+        private const val RARE = 30
+        /** How much more common a fix has to be than a word to replace it. */
+        private const val RARE_GAP = 60
+        /** How far behind the best word a fix can be and still go in on Space. */
+        private const val FIX_BEHIND = 1500
+
+        /**
+         * How likely each letter is at [at] (counted without joiners) in [words], the most likely
+         * words first; a word that ends before it counts for the end of the word, not a letter.
+         */
+        fun letterOdds(words: List<String>, at: Int): Map<Char, Float> {
+            val odds = HashMap<Char, Float>()
+            var total = 0f
+            words.forEachIndexed { i, word ->
+                val w = 1f / (i + 1)
+                total += w
+                val letters = word.filter { !Letters.isJoiner(it) }
+                if (at < letters.length) odds.merge(Letters.fold(letters[at]).lowercaseChar(), w, Float::plus)
+            }
+            if (total == 0f) return emptyMap()
+            return odds.mapValues { it.value / total }
+        }
     }
 }

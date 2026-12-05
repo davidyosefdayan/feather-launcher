@@ -12,6 +12,10 @@ import java.util.zip.GZIPInputStream
  * Words in `blocked.hashes` ([Blocklist]) are left out, and the list is copied beside them, so
  * the keyboard doesn't learn them either.
  *
+ * A file named `<language>.ngrams.gz` (made by `ngrams.py`) is which words come after which:
+ * lines of context, a tab, the next word and a tab and how many times; a line with no word is
+ * how many times anything came after the context. It becomes `<language>.ngrams` ([Ngrams]).
+ *
  * Usage: DictionaryCompiler <word list folder> <output folder>
  */
 object DictionaryCompiler {
@@ -31,6 +35,24 @@ object DictionaryCompiler {
             val bytes = Dictionary.build(words)
             File(output, "$language.dict").writeBytes(bytes)
             println("$language: ${words.size} words, ${bytes.size / 1024} KB")
+        }
+        for (file in input.listFiles().orEmpty().filter { it.name.endsWith(".ngrams.gz") }) {
+            val language = file.name.substringBefore('.')
+            val next = HashMap<String, HashMap<String, Int>>()
+            val totals = HashMap<String, Int>()
+            GZIPInputStream(file.inputStream()).bufferedReader(Charsets.UTF_8).useLines { lines ->
+                for (line in lines) {
+                    val p = line.split('\t')
+                    if (p.size < 3) continue
+                    val context = p[0].split(' ').joinToString(" ") { Ngrams.key(it) }
+                    val n = p[2].toIntOrNull() ?: continue
+                    if (p[1].isEmpty()) totals.merge(context, n, Int::plus)
+                    else if (!blocked.isBlocked(p[1])) next.getOrPut(context) { HashMap() }.merge(p[1], n, Int::plus)
+                }
+            }
+            val bytes = Ngrams.build(next, totals)
+            File(output, "$language.ngrams").writeBytes(bytes)
+            println("$language: ${next.size} contexts, ${bytes.size / 1024} KB of next words")
         }
     }
 
