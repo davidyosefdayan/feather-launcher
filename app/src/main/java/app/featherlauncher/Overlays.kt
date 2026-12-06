@@ -437,7 +437,9 @@ class Overlays(private val root: FrameLayout, private val palette: () -> Palette
     fun showPanel(card: View, backdrop: Int = 0x80000000.toInt(), from: Rect? = null, grow: View = card, onClosed: (() -> Unit)? = null) {
         closedInto = if (from != null) onClosed else null
         val margin = dp(Ui.SPACE_L)
-        card.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER).apply {
+        // A folder is in the middle of the whole screen, as the home screen's own middle.
+        card.layoutParams = if (from != null) FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        else FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER).apply {
             setMargins(margin, insets.top + margin, margin, insets.bottom + margin)
         }
         // A see-through card's shadow shows through its own corners, so a growing one has none.

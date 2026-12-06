@@ -119,7 +119,7 @@ object WidgetStyle {
 
 /**
  * A row of pills that only shows the ones that fit, in order: on a small screen the last ones
- * are left out rather than squeezed, or first one marked with [FitColumn.dropFirst]. Centred,
+ * are left out rather than squeezed, or first one marked with [FitColumn.dropFirst]. Centered,
  * or from the start with [alignStart].
  */
 class FitRow(context: Context) : ViewGroup(context) {

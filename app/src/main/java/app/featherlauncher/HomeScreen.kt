@@ -889,17 +889,18 @@ class HomeScreen(
             val pad = dp(Ui.SPACE_L)
             setPadding(pad, pad, pad, pad)
         }
+        // The apps in the middle of the card: a row that isn't full is centered, and so are the rows.
+        card.gravity = Gravity.CENTER
+        val column = (side - 2 * dp(Ui.SPACE_L)) / FOLDER_COLS
         apps.chunked(FOLDER_COLS).forEach { rowApps ->
-            val row = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
-            for (i in 0 until FOLDER_COLS) {
-                val entry = rowApps.getOrNull(i)
-                // Space, not View: an empty View stretches to the whole height available.
-                row.addView(if (entry == null) android.widget.Space(activity) else folderTile(item, entry, p),
-                    LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            val row = LinearLayout(activity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_HORIZONTAL
             }
-            card.addView(row)
+            rowApps.forEach { entry -> row.addView(folderTile(item, entry, p), LinearLayout.LayoutParams(column, ViewGroup.LayoutParams.WRAP_CONTENT)) }
+            card.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
-        val column = LinearLayout(activity).apply {
+        val stack = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             // The name above the card at its top left, on the dimmed home screen; tap to rename.
             addView(TextView(activity).apply {
@@ -914,9 +915,14 @@ class HomeScreen(
                 bottomMargin = dp(Ui.SPACE_M)
             })
             addView(card, LinearLayout.LayoutParams(side, side))
+            // As much room under the card as its name takes above it, so the card itself is in the
+            // middle of the screen, with its name hanging above.
+            val name = getChildAt(0)
+            name.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
+            addView(android.widget.Space(activity), LinearLayout.LayoutParams(1, name.measuredHeight + dp(Ui.SPACE_M)))
         }
         val panel = FrameLayout(activity).apply {
-            addView(column, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+            addView(stack, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
         }
         icon.setImageBitmap(drawFolderIcon(emptyList(), fill))
         overlays.showPanel(panel, p.searchScrim, from = rectInRoot(icon), grow = card) {
@@ -1386,7 +1392,7 @@ class HomeScreen(
             val cells = containerFor(page)
             val origin = rectInRoot(cells)
             val centerX = view.x + view.width / 2f - origin.left - cells.originX
-            // The picture sits above its name: its cells are centred half the name lower.
+            // The picture sits above its name: its cells are centered half the name lower.
             val centerY = view.y + view.height / 2f + cells.iconOffset - origin.top - cells.originY
             val cx = ((centerX - w * cells.cellWidth / 2) / cells.cellWidth).roundToInt()
             val cy = ((centerY - h * cells.cellHeight / 2) / cells.cellHeight).roundToInt()

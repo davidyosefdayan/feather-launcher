@@ -134,7 +134,7 @@ class AppIconView(context: Context, val item: HomeItem) : LinearLayout(context) 
 }
 
 /**
- * The built-in clock, always centred. On top, one small line about the day: the date, the
+ * The built-in clock, always centered. On top, one small line about the day: the date, the
  * Hebrew date, the parsha and the like. Under it the time, as large as the widget
  * allows, and under that the weather and what's coming up. Transparent, straight on the
  * wallpaper in white, or Solid, on a card in the wallpaper's colors ([Prefs.widgetSolid]).

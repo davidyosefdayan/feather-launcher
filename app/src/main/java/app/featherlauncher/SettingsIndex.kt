@@ -105,7 +105,7 @@ object SettingsIndex {
 
     val entries: List<Entry> = listOf(
         // The main page's own rows, and the pages it opens.
-        page("appearance", Page.APPEARANCE, "look style colors colours"),
+        page("appearance", Page.APPEARANCE, "look style colors"),
         page("wallpaper", null, "background picture photo image"),
         page("home", Page.HOME, "home page layout"),
         page("app_list", Page.APP_LIST, "app drawer all apps menu"),
