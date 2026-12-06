@@ -6,8 +6,11 @@ package app.featherlauncher.typing
  * Saved as plain text ([write], [read]) so it's easy to back up and look at.
  */
 class UserWords {
-    /** A word they've typed, how many times, and whether they added it in Settings themselves. */
-    class Entry(var count: Int, var added: Boolean)
+    /**
+     * A word they've typed, how many times, whether they added it in Settings themselves, and
+     * whether it's surely meant ([sure]): kept when it was corrected, or chosen as typed.
+     */
+    class Entry(var count: Int, var added: Boolean, var sure: Boolean = false)
 
     private val words = HashMap<String, Entry>()
     /** For each word (folded), the words written after it, with how many times. */
@@ -28,16 +31,21 @@ class UserWords {
     fun count(word: String): Int = words[word]?.count ?: 0
 
     /**
-     * Words of their own to suggest: ones they added, and ones not in the word list they've
-     * typed at least twice (once could be a typo).
+     * Words of their own to suggest: ones they added, and ones not in the word list they surely
+     * meant (typing a word twice isn't enough: a typo can be typed twice).
      */
     fun own(isKnown: (String) -> Boolean): List<Pair<String, Int>> =
-        words.entries.filter { (w, e) -> e.added || (e.count >= 2 && !isKnown(w)) }.map { it.key to it.value.count }
+        words.entries.filter { (w, e) -> e.added || (e.sure && !isKnown(w)) }.map { it.key to it.value.count }
 
-    /** [word] was typed after [previous] (null at the start of a sentence). */
-    fun learn(word: String, previous: String?) {
+    /** Whether [word] is one of their own words: added, or surely meant. */
+    fun isOwn(word: String): Boolean = words[word]?.let { it.added || it.sure } == true
+
+    /** [word] was typed after [previous] (null at the start of a sentence); [sure] if it's surely meant. */
+    fun learn(word: String, previous: String?, sure: Boolean = false) {
         if (word.isBlank() || word.length > MAX_WORD) return
-        words.getOrPut(word) { Entry(0, false) }.count++
+        val entry = words.getOrPut(word) { Entry(0, false) }
+        entry.count++
+        if (sure) entry.sure = true
         if (previous != null) {
             val after = pairs.getOrPut(key(previous)) { HashMap() }
             if (after.put(word, (after[word] ?: 0) + 1) == null) pairCount++
@@ -105,11 +113,12 @@ class UserWords {
     }
 
     /**
-     * The saved form: a line per word ("w", the word, its count, and "+" if added), then a line
+     * The saved form: a line per word ("w", the word, its count, and "+" if added or "!" if
+     * surely meant), then a line
      * per pair ("p", the first word folded, the next word, the count), tab separated.
      */
     fun write(): String = buildString {
-        for ((w, e) in words) append("w\t").append(w).append('\t').append(e.count).append(if (e.added) "\t+" else "").append('\n')
+        for ((w, e) in words) append("w\t").append(w).append('\t').append(e.count).append(if (e.added) "\t+" else if (e.sure) "\t!" else "").append('\n')
         for ((first, after) in pairs) for ((w, n) in after) append("p\t").append(first).append('\t').append(w).append('\t').append(n).append('\n')
         changed = false
     }
@@ -123,7 +132,7 @@ class UserWords {
             for (line in text.lineSequence()) {
                 val p = line.split('\t')
                 when {
-                    p.size >= 3 && p[0] == "w" -> words[p[1]] = Entry(p[2].toIntOrNull() ?: 0, p.getOrNull(3) == "+")
+                    p.size >= 3 && p[0] == "w" -> words[p[1]] = Entry(p[2].toIntOrNull() ?: 0, p.getOrNull(3) == "+", p.getOrNull(3) == "!")
                     p.size >= 4 && p[0] == "p" -> {
                         pairs.getOrPut(p[1]) { HashMap() }[p[2]] = p[3].toIntOrNull() ?: 1
                         pairCount++

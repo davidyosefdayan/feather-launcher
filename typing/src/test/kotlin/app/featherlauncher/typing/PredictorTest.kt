@@ -45,17 +45,21 @@ class PredictorTest {
         assertEquals(listOf("good"), p.next("Very"))
     }
 
-    @Test fun ownWordsAfterTwoUses() {
+    @Test fun ownWordsOnlyWhenSurelyMeant() {
         val user = UserWords()
         val p = Predictor(Language.ENGLISH, small(), user)
+        // Typed twice could still be a typo.
+        user.learn("gooo", null)
         user.learn("gooo", null)
         p.ownWordsChanged()
         assertTrue("gooo" !in t9(p, "4666"))
-        user.learn("gooo", null)
+        // Kept as typed on purpose: one of their words.
+        user.learn("gooo", null, sure = true)
         p.ownWordsChanged()
         assertTrue("gooo" in t9(p, "4666"))
         val saved = UserWords.read(user.write())
-        assertEquals(2, saved.count("gooo"))
+        assertEquals(3, saved.count("gooo"))
+        assertTrue(saved.isOwn("gooo"))
     }
 
     @Test fun touchNearKeys() {

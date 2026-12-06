@@ -92,7 +92,7 @@ android {
 
     // The keyboard's word lists are read in place from the app's file, which needs them uncompressed.
     androidResources {
-        noCompress += "dict"
+        noCompress += listOf("dict", "ngrams")
     }
 
     // Tests run on the computer (./gradlew test). Robolectric gives them Android's own classes,

@@ -7,6 +7,7 @@ import app.featherlauncher.typing.Blocklist
 import app.featherlauncher.typing.Dictionary
 import app.featherlauncher.typing.EmojiNames
 import app.featherlauncher.typing.Language
+import app.featherlauncher.typing.Ngrams
 import app.featherlauncher.typing.Predictor
 import app.featherlauncher.typing.UserWords
 import java.io.File
@@ -40,7 +41,17 @@ object TypingData {
         }.getOrNull()
         val file = File(dir, "${language.code}.txt")
         val user = runCatching { UserWords.read(file.readText()) }.getOrElse { UserWords() }
-        withNames(Predictor(language, dictionary, user, blocklist(context))).apply { emoji = emojiNames(context, language) }
+        val ngrams = runCatching {
+            context.assets.openFd("dict/${language.code}.ngrams").use { fd ->
+                FileInputStream(fd.fileDescriptor).channel.use { channel ->
+                    Ngrams(channel.map(FileChannel.MapMode.READ_ONLY, fd.startOffset, fd.length))
+                }
+            }
+        }.getOrNull()
+        withNames(Predictor(language, dictionary, user, blocklist(context))).apply {
+            emoji = emojiNames(context, language)
+            this.ngrams = ngrams
+        }
     }
 
     /** Emoji names for [language], to search and suggest by. Yiddish uses the Hebrew names. */
@@ -80,21 +91,69 @@ object TypingData {
         }
     }
 
-    /** Names (contacts) to suggest, for every language, loaded off the main thread. */
+    /**
+     * Names to suggest, for every language, loaded off the main thread: contacts' names (and
+     * after a first name, the rest of it), app names that aren't words already, and email
+     * addresses for email boxes.
+     */
     fun loadNames(context: Context) {
         val app = context.applicationContext
         io.execute {
-            val names = FeatherKeyboard.host?.names(app).orEmpty()
-                .flatMap { it.split(' ', '-', ',', '.', '(', ')') }
-                .filter { it.length >= 2 && it.all { c -> c.isLetter() || c == '\'' } }
-                .distinct()
-            synchronized(this) { for (p in predictors.values) p.names = names }
+            val host = FeatherKeyboard.host
+            val people = runCatching { host?.names(app) }.getOrNull().orEmpty()
+            val apps = runCatching { host?.apps(app) }.getOrNull().orEmpty()
+            val follows = HashMap<String, LinkedHashSet<String>>()
+            for (full in people) {
+                val w = nameWords(full)
+                for (i in 1 until w.size) follows.getOrPut(Ngrams.key(w[i - 1])) { LinkedHashSet() } += w[i]
+            }
+            val names = Names(
+                people = people.flatMap(::nameWords).distinct(),
+                apps = apps.flatMap(::nameWords).distinct(),
+                follows = follows.mapValues { it.value.take(4) },
+            )
+            contactEmails = runCatching { host?.emails(app) }.getOrNull().orEmpty()
+            lastEmails = emails(app)
+            synchronized(this) { for (p in predictors.values) { give(p, names); p.emails = lastEmails } }
             lastNames = names
         }
     }
 
-    @Volatile private var lastNames: List<String> = emptyList()
+    private class Names(val people: List<String>, val apps: List<String>, val follows: Map<String, List<String>>)
+
+    private fun nameWords(name: String) = name.split(' ', '-', ',', '.', '(', ')', '&', '/', ':', '+')
+        .filter { it.length >= 2 && it.all { c -> c.isLetter() || c == '\'' } }
+
+    /** Gives [p] the names: an app's name that's a word anyway ("Camera") stays a word. */
+    private fun give(p: Predictor, names: Names) {
+        p.names = (names.people + names.apps.filter { !p.isKnown(it.lowercase()) }).distinct()
+        p.nameFollows = names.follows
+    }
+
+    @Volatile private var lastNames: Names? = null
+    @Volatile private var contactEmails: List<String> = emptyList()
 
     /** Gives a newly loaded predictor the names already loaded. */
-    internal fun withNames(predictor: Predictor) = predictor.apply { if (names.isEmpty()) names = lastNames }
+    internal fun withNames(predictor: Predictor) = predictor.apply {
+        lastNames?.let { if (names.isEmpty()) give(this, it) }
+        if (emails.isEmpty()) emails = lastEmails
+    }
+
+    @Volatile private var lastEmails: List<String> = emptyList()
+
+    /** Email addresses to offer in an email box: the person's own (typed in email boxes before) first, then their contacts'. */
+    fun emails(context: Context): List<String> = (ownEmails(context) + contactEmails).distinctBy { it.lowercase() }
+
+    private fun ownEmails(context: Context): List<String> =
+        context.getSharedPreferences("keyboard", Context.MODE_PRIVATE).getString("emails", null)?.split('\n')?.filter { it.isNotBlank() }.orEmpty()
+
+    /** [email] was typed in an email box: offered first next time. */
+    fun rememberEmail(context: Context, email: String) {
+        val list = (listOf(email) + ownEmails(context).filter { !it.equals(email, ignoreCase = true) }).take(MAX_EMAILS)
+        context.getSharedPreferences("keyboard", Context.MODE_PRIVATE).edit().putString("emails", list.joinToString("\n")).apply()
+        lastEmails = emails(context)
+        synchronized(this) { for (p in predictors.values) p.emails = lastEmails }
+    }
+
+    private const val MAX_EMAILS = 8
 }

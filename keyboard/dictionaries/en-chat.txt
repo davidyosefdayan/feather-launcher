@@ -1,0 +1,159 @@
+# Everyday phrases for next-word suggestions, written for Feather. Each counts as if it were seen
+# many times, so texting outweighs the news and web writing the rest is counted from.
+Hi, how are you?
+Hey, how are you doing?
+How are you?
+How's it going?
+I'm good, thanks. How are you?
+I'm doing well, thank you.
+I'm on my way.
+I'm on my way home.
+I'm almost there.
+I'll be there in five minutes.
+I'll be there soon.
+I'll be home soon.
+I'll call you later.
+I'll call you back.
+I'll let you know.
+I'll text you when I get there.
+Can you call me?
+Can you call me when you get a chance?
+Call me when you can.
+Call me back please.
+Thank you so much.
+Thank you very much.
+Thanks so much!
+Thanks for letting me know.
+Thanks for the help.
+No problem.
+No worries.
+Sounds good.
+Sounds good to me.
+That sounds great.
+That's great!
+That's amazing.
+That's so funny.
+That makes sense.
+Let me know.
+Let me know if you need anything.
+Let me know when you get home.
+Let me know what you think.
+Let me check and get back to you.
+I don't know.
+I don't think so.
+I think so.
+I think it's fine.
+I just got home.
+I just saw your message.
+Sorry I missed your call.
+Sorry, I was busy.
+Sorry for the late reply.
+See you soon.
+See you later.
+See you tomorrow.
+See you there.
+Talk to you later.
+Have a good day.
+Have a great day!
+Have a good night.
+Good morning!
+Good night.
+Good luck!
+Happy birthday!
+Happy birthday, have a great day!
+Love you.
+I love you.
+I miss you.
+What time is it?
+What time are you coming?
+What time should I come?
+What are you doing?
+What are you doing today?
+Where are you?
+Where are you now?
+When are you coming home?
+Are you coming?
+Are you home?
+Are you free tomorrow?
+Are you okay?
+Do you want to get lunch?
+Do you want me to pick you up?
+Do you need anything?
+Do you have time to talk?
+Can I call you?
+Can you pick me up?
+Can you send me the address?
+Can you send me the link?
+Please send me the details.
+I'm running late.
+I'm running a few minutes late.
+I'm at work.
+I'm in a meeting.
+I'm at home.
+I'm at the store.
+I'm outside.
+I'm here.
+I need to go.
+I have to go.
+I want to go.
+I'm going to be late.
+I'm going to the store.
+I'm going to call you.
+I'm not sure.
+I'm so sorry.
+I'm so happy for you.
+Just wanted to let you know.
+Just checking in.
+Just let me know.
+On my way.
+Be there soon.
+Almost there.
+Got it, thanks.
+Okay, sounds good.
+Ok, see you then.
+Yes, of course.
+Yes please.
+No thanks.
+Maybe later.
+Not yet.
+Me too.
+You too.
+All good.
+Same here.
+Are we still on for tonight?
+What do you think?
+How was your day?
+How was it?
+Did you get my message?
+Did you see that?
+I'll send it to you.
+I sent you an email.
+Please let me know as soon as possible.
+Looking forward to it.
+Looking forward to seeing you.
+Hope you're doing well.
+Hope you feel better.
+Feel better soon.
+Congratulations!
+Take care.
+Drive safe.
+Have fun!
+Enjoy your day.
+Wait for me.
+Give me a minute.
+Give me a call.
+Send me a picture.
+I'll be right back.
+I'll be home for dinner.
+What's up?
+What's going on?
+Nothing much.
+It was nice to meet you.
+It was great to see you.
+Thank you for everything.
+Thank you for your help.
+I appreciate it.
+I really appreciate it.
+Shabbat shalom.
+Good shabbos.
+Mazel tov!

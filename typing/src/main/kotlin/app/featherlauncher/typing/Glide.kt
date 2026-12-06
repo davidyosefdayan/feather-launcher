@@ -26,7 +26,8 @@ class KeyPositions(val keyWidth: Float) {
 
 /**
  * A word swiped across the keys, read the way people swipe: the finger starts on the first
- * letter, ends on the last, and passes near every letter between in order. Words that can be
+ * letter, ends on the last, and passes near every letter between in order. A finger cuts
+ * corners, so up to [MAX_MISSES] letters can be only passed loosely, at a cost. Words that can be
  * followed along the path that way are scored by how close the path is to the straight lines
  * between their letters.
  */
@@ -35,6 +36,7 @@ internal class Glide(private val keys: KeyPositions, rawX: FloatArray, rawY: Flo
     private val px: FloatArray
     private val py: FloatArray
     private val radius2: Float
+    private val looseRadius2: Float
     /** The path as [SAMPLES] evenly spaced points, for comparing with a word's path. */
     private val sx: FloatArray
     private val sy: FloatArray
@@ -46,70 +48,105 @@ internal class Glide(private val keys: KeyPositions, rawX: FloatArray, rawY: Flo
         py = y
         val r = keys.keyWidth * RADIUS
         radius2 = r * r
+        val loose = keys.keyWidth * LOOSE_RADIUS
+        looseRadius2 = loose * loose
         val (a, b) = resampleCount(rawX, rawY, SAMPLES)
         sx = a
         sy = b
     }
 
-    private fun near(point: Int, key: Int): Boolean {
+    private fun near(point: Int, key: Int, r2: Float = radius2): Boolean {
         val dx = px[point] - keys.x[key]
         val dy = py[point] - keys.y[key]
-        return dx * dx + dy * dy <= radius2
+        return dx * dx + dy * dy <= r2
     }
 
     /**
      * Where the path passes [key] at or after [from] (the same point for the same key twice, as in
-     * "ll"), or -1.
+     * "ll"), or -1. With [loose], how near counts is wider: a key the finger cut past.
      */
-    private fun pass(key: Int, from: Int, last: Int): Int {
+    private fun pass(key: Int, from: Int, last: Int, loose: Boolean = false): Int {
         if (key == last) return from
+        val r2 = if (loose) looseRadius2 else radius2
         var j = from
-        while (j < px.size && !near(j, key)) j++
+        while (j < px.size && !near(j, key, r2)) j++
         return if (j < px.size) j else -1
     }
 
-    /** Whether [word] can be followed along the path. */
-    fun fits(word: String): Boolean {
+    /**
+     * Where the next letter, on [key], is read on the path after point [at]: the point, and
+     * whether it was only passed loosely (a miss). -1 if not at all.
+     */
+    private fun step(key: Int, at: Int, last: Int, first: Boolean, misses: Int): Long {
+        if (first) return when {
+            near(0, key) -> 0L
+            near(0, key, looseRadius2) -> 1L
+            else -> -1L
+        }
+        val j = pass(key, at, last)
+        if (j >= 0) return j.toLong() shl 1
+        if (misses >= MAX_MISSES) return -1
+        val loose = pass(key, at, last, loose = true)
+        return if (loose >= 0) (loose.toLong() shl 1) or 1L else -1
+    }
+
+    /** How many letters of [word] the path only passed loosely, if it can be followed along the path at all; -1 if not. */
+    fun fits(word: String): Int {
         var at = 0
         var last = -1
         var first = true
+        var misses = 0
         for (c in word) {
             if (Letters.isJoiner(c) && !first) continue
             val k = keys.of(c)
-            if (k < 0) return false
-            if (first && !near(0, k)) return false
-            at = pass(k, at, last)
-            if (at < 0) return false
+            if (k < 0) return -1
+            val s = step(k, at, last, first, misses)
+            if (s < 0) return -1
+            at = (s ushr 1).toInt()
+            misses += (s and 1L).toInt()
             last = k
             first = false
         }
-        return !first && near(px.size - 1, last) && word.length > 1
+        if (first || word.length <= 1) return -1
+        return when {
+            near(px.size - 1, last) -> misses
+            misses < MAX_MISSES && near(px.size - 1, last, looseRadius2) -> misses + 1
+            else -> -1
+        }
     }
 
-    /** Calls [visit] for each word in [dictionary] that can be followed along the path, with how common it is. */
-    fun search(dictionary: Dictionary, visit: (String, Int) -> Unit) {
+    /**
+     * Calls [visit] for each word in [dictionary] that can be followed along the path, with how
+     * common it is and how many of its letters the path only passed loosely.
+     */
+    fun search(dictionary: Dictionary, visit: (String, Int, Int) -> Unit) {
         val path = CharArray(MAX_LENGTH)
         var visits = 0
-        fun walk(group: Int, at: Int, length: Int, last: Int) {
+        fun walk(group: Int, at: Int, length: Int, last: Int, misses: Int) {
             if (++visits > MAX_VISITS) return
             dictionary.forEachLetter(group) { letter, frequency, _, next ->
                 if (Letters.isJoiner(letter)) {
                     if (length > 0 && next >= 0 && length + 1 < MAX_LENGTH) {
                         path[length] = letter
-                        walk(next, at, length + 1, last)
+                        walk(next, at, length + 1, last, misses)
                     }
                     return@forEachLetter
                 }
                 val k = keys.of(letter)
                 if (k < 0) return@forEachLetter
-                val j = if (length == 0) (if (near(0, k)) 0 else -1) else pass(k, at, last)
-                if (j < 0) return@forEachLetter
+                val s = step(k, at, last, length == 0, misses)
+                if (s < 0) return@forEachLetter
+                val j = (s ushr 1).toInt()
+                val m = misses + (s and 1L).toInt()
                 path[length] = letter
-                if (frequency > 0 && length >= 1 && near(px.size - 1, k)) visit(String(path, 0, length + 1), frequency)
-                if (next >= 0 && length + 1 < MAX_LENGTH) walk(next, j, length + 1, k)
+                if (frequency > 0 && length >= 1) {
+                    if (near(px.size - 1, k)) visit(String(path, 0, length + 1), frequency, m)
+                    else if (m < MAX_MISSES && near(px.size - 1, k, looseRadius2)) visit(String(path, 0, length + 1), frequency, m + 1)
+                }
+                if (next >= 0 && length + 1 < MAX_LENGTH) walk(next, j, length + 1, k, m)
             }
         }
-        walk(dictionary.root(), 0, 0, -1)
+        walk(dictionary.root(), 0, 0, -1, 0)
     }
 
     /**
@@ -141,10 +178,14 @@ internal class Glide(private val keys: KeyPositions, rawX: FloatArray, rawY: Flo
 
     companion object {
         /** How near a key the path has to pass, in key widths. */
-        private const val RADIUS = 0.85f
+        private const val RADIUS = 1.0f
+        /** How near a key the path has to pass to count at all, as a miss. */
+        private const val LOOSE_RADIUS = 1.6f
+        /** Letters a word can have that the path only passed loosely. */
+        private const val MAX_MISSES = 2
         private const val SAMPLES = 32
         private const val MAX_LENGTH = 32
-        private const val MAX_VISITS = 150_000
+        private const val MAX_VISITS = 250_000
 
         private fun hypot(dx: Float, dy: Float) = sqrt(dx * dx + dy * dy)
 
