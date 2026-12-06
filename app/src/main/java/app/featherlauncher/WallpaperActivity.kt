@@ -44,7 +44,7 @@ import kotlin.math.max
  * Choosing a wallpaper without leaving the launcher, laid out like iOS's gallery: the current
  * wallpaper; Weather, your own photo and Photo Shuffle; then collections of photos picked for
  * Feather (from Unsplash, through Picsum: nature and abstract, no people and nothing
- * religious); then colors. Whatever is picked opens full screen under a mock clock and dock,
+ * religious); then colors. Whatever is picked opens full screen on its own,
  * can be dragged into place, and is set for the home screen, the lock screen or both.
  */
 class WallpaperActivity : Activity() {
@@ -603,8 +603,8 @@ class WallpaperActivity : Activity() {
     }
 
     /**
-     * Full screen: the picture (dragged to reposition), a mock clock and dock so it's clear how
-     * the home screen will look, and the button to set it.
+     * Full screen: the picture on its own (dragged to reposition), as the phone's own wallpaper
+     * pickers show it, and the button to set it.
      */
     private inner class Preview(private val title: String, private val onSet: ((done: () -> Unit) -> Unit)? = null) {
         private val image = PanImage()
@@ -641,45 +641,10 @@ class WallpaperActivity : Activity() {
             addView(loadingNote, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
             // How to place it, in the open middle of the screen; it fades once the picture is moved.
             addView(hint, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36), Gravity.CENTER))
-            // A sample of the home screen on top, so the picture is judged in place.
-            addView(LinearLayout(this@WallpaperActivity).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER_HORIZONTAL
-                setPadding(0, insets.top + dp(64 + 32), 0, 0)
-                addView(TextClock(this@WallpaperActivity).apply {
-                    format12Hour = "h:mm"
-                    format24Hour = "H:mm"
-                    setTextColor(0xFFFFFFFF.toInt())
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 72f)
-                    typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)
-                    setShadowLayer(dp(8).toFloat(), 0f, 0f, 0x66000000)
-                    includeFontPadding = false
-                }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    gravity = Gravity.CENTER_HORIZONTAL
-                })
-                addView(TextClock(this@WallpaperActivity).apply {
-                    format12Hour = "EEE, MMMM d"
-                    format24Hour = "EEE, MMMM d"
-                    setTextColor(0xFFFFFFFF.toInt())
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
-                    typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)
-                    setShadowLayer(dp(6).toFloat(), 0f, 0f, 0x66000000)
-                    setPadding(0, dp(6), 0, 0)
-                }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    gravity = Gravity.CENTER_HORIZONTAL
-                })
-                isClickable = false
-            }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP))
             // Back, the title and Set wallpaper at the top, as on every screen.
             addView(Components.topBar(this@WallpaperActivity, palette, insets.top, title, color = 0xFFFFFFFF.toInt(),
                 action = setButton) { closePreview() },
                 FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP))
-            // The dock at the bottom.
-            addView(View(this@WallpaperActivity).apply {
-                background = Ui.rounded(this@WallpaperActivity, 0x33000000, Ui.RADIUS_BAR, 0x26FFFFFF)
-            }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(Ui.DOCK_HEIGHT), Gravity.BOTTOM).apply {
-                setMargins(dp(16), 0, dp(16), insets.bottom + dp(Ui.SPACE_L))
-            })
         }
 
         init {
