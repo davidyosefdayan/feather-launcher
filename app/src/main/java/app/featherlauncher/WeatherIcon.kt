@@ -85,7 +85,7 @@ class WeatherIcon(private val sky: Sky, private val night: Boolean, color: Int) 
         canvas.drawPath(outer, stroke)
     }
 
-    /** A cloud centred on ([cx], [cy]), [k] times the full size: a flat bottom and two bumps. */
+    /** A cloud centered on ([cx], [cy]), [k] times the full size: a flat bottom and two bumps. */
     private fun cloud(canvas: Canvas, cx: Float, cy: Float, k: Float) {
         val path = Path().apply {
             val left = cx - 8f * k

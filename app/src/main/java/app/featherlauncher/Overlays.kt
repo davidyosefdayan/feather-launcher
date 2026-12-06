@@ -31,6 +31,10 @@ class MenuItem(
 class Overlays(private val root: FrameLayout, private val palette: () -> Palette) {
     private var current: View? = null
     private var onClosed: (() -> Unit)? = null
+    /** For a folder: run once its card is back on its icon. */
+    private var closedInto: (() -> Unit)? = null
+    /** The corner (px) of the icon a growing card comes out of. */
+    private var growCorner = 0f
     /** What had the keypad highlight before the overlay opened; it gets it back on closing. */
     private var focusBefore: View? = null
     var insets = Rect()
@@ -107,7 +111,29 @@ class Overlays(private val root: FrameLayout, private val palette: () -> Palette
         focusBefore?.takeIf { it.isAttachedToWindow && it.isShown && !it.isInTouchMode }?.requestFocus()
         focusBefore = null
         val card = overlay.findViewWithTag<View>(CARD)
-        overlay.animate().alpha(0f).setDuration(120).withEndAction { root.removeView(overlay) }.start()
+        // A folder goes back into its icon, seen to the end: its name and the dim behind it fade
+        // as it goes. Anything else fades out whole.
+        val grow = growing(card)
+        // What was held for a menu goes back down as it closes.
+        overlay.findViewWithTag<View>(LIFTED)?.animate()?.scaleX(1f)?.scaleY(1f)?.setDuration(120)?.start()
+        if (grow == null) overlay.animate().alpha(0f).setDuration(120).withEndAction { root.removeView(overlay) }.start()
+        else {
+            val (dx, dy, scale) = onto(grow, grow.getTag(R.id.grows_from) as Rect)
+            grow.animate().cancel()
+            grow.pivotX = grow.width / 2f
+            grow.pivotY = grow.height / 2f
+            val corners = Corners(grow)
+            grow.animate().translationX(dx).translationY(dy).scaleX(scale).scaleY(scale)
+                .setUpdateListener { corners.update() }
+                .setDuration(SHRINK_MS).setInterpolator(DecelerateInterpolator(1.5f)).start()
+            siblings(grow).forEach { it.animate().cancel(); it.animate().alpha(0f).setDuration(SHRINK_MS / 3).start() }
+            // Gone only once it's back on the folder, which then shows its apps again (onClosed).
+            fadeBackdrop(overlay, 255, 0, SHRINK_MS) {
+                root.removeView(overlay)
+                closedInto?.invoke()
+                closedInto = null
+            }
+        }
         if (card.tag == CARD && card.getTag(R.id.sheet) == true) {
             card.animate().translationY(card.height.toFloat() / 3).setDuration(120).start()
         }
@@ -118,8 +144,8 @@ class Overlays(private val root: FrameLayout, private val palette: () -> Palette
 
     /** A menu with a single group of options. */
     @JvmName("showSingleGroupMenu")
-    fun showMenu(title: String?, items: List<MenuItem>, anchor: Rect, icon: Bitmap? = null, iconRes: Int = 0, info: (() -> Unit)? = null) =
-        showMenu(title, listOf(items), anchor, icon, iconRes, info)
+    fun showMenu(title: String?, items: List<MenuItem>, anchor: Rect, icon: Bitmap? = null, iconRes: Int = 0, lifted: View? = null, info: (() -> Unit)? = null) =
+        showMenu(title, listOf(items), anchor, icon, iconRes, lifted, info)
 
     /**
      * A menu that opens next to [anchor] (root coordinates), preferring above it.
@@ -133,9 +159,19 @@ class Overlays(private val root: FrameLayout, private val palette: () -> Palette
         icon: Bitmap? = null,
         /** A line icon for the header instead of an app icon (a category's icon, say). */
         iconRes: Int = 0,
+        /** What was held to open it ([PickUp]): it stays lifted above the dim, the menu beside it. */
+        lifted: View? = null,
         info: (() -> Unit)? = null,
     ) {
         val p = palette()
+        val liftScale = lifted?.let(PickUp::scale) ?: 1f
+        val liftedAt = lifted?.let { rectIn(it, root) }
+        // Placed beside the lifted thing as it's seen, a little bigger.
+        val anchor = liftedAt?.let { r ->
+            val dx = Math.round(r.width() * (liftScale - 1) / 2)
+            val dy = Math.round(r.height() * (liftScale - 1) / 2)
+            Rect(r.left - dx, r.top - dy, r.right + dx, r.bottom + dy)
+        } ?: anchor
         val ctx = root.context
         val column = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
@@ -167,21 +203,52 @@ class Overlays(private val root: FrameLayout, private val palette: () -> Palette
             View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(root.height - insets.top - insets.bottom - 2 * margin, View.MeasureSpec.AT_MOST),
         )
-        val height = card.measuredHeight
         val x = (anchor.centerX() - width / 2).coerceIn(margin, root.width - width - margin)
-        val above = anchor.top - gap - height
-        val y = if (above >= insets.top + margin) above else (anchor.bottom + gap).coerceAtMost(root.height - insets.bottom - height - margin)
+        // Above what it's for if it fits, else below; never over it. On a short screen where it
+        // fits neither way, it takes the bigger side and scrolls.
+        val roomAbove = anchor.top - gap - (insets.top + margin)
+        val roomBelow = root.height - insets.bottom - margin - (anchor.bottom + gap)
+        val goesAbove = card.measuredHeight <= roomAbove || (card.measuredHeight > roomBelow && roomAbove >= roomBelow)
+        val room = if (goesAbove) roomAbove else roomBelow
+        // With hardly any room either side, it's kept to a usable size, over what it's for.
+        val height = minOf(card.measuredHeight, maxOf(room, dp(MENU_ROW_HEIGHT * 3)))
+        val y = if (goesAbove) maxOf(anchor.top - gap - height, insets.top + margin)
+        else minOf(anchor.bottom + gap, root.height - insets.bottom - margin - height)
         card.layoutParams = FrameLayout.LayoutParams(width, height).apply {
             leftMargin = x
-            topMargin = y.coerceAtLeast(insets.top + margin)
+            topMargin = y
         }
         card.pivotX = (anchor.centerX() - x).toFloat().coerceIn(0f, width.toFloat())
-        card.pivotY = if (y == above) height.toFloat() else 0f
+        card.pivotY = if (goesAbove) height.toFloat() else 0f
         card.scaleX = 0.9f
         card.scaleY = 0.9f
         card.animate().scaleX(1f).scaleY(1f).setDuration(170).setInterpolator(DecelerateInterpolator(2f)).start()
 
-        show(card, scrimAlpha = 0x66)
+        // With something lifted, it's seen whole from the first frame (it's what was being held):
+        // only the dim and the menu fade in.
+        show(card, scrimAlpha = 0x66, fadeCard = lifted == null)
+        if (lifted != null) {
+            card.alpha = 0f
+            card.animate().alpha(1f).setDuration(140).start()
+        }
+        val overlay = current as? ViewGroup
+        // Exactly over it, measured from the overlay itself (which can sit below the status bar).
+        if (lifted != null && overlay != null) PickUp.floating(overlay, PickUp.picture(lifted), rectIn(lifted, overlay), liftScale).apply {
+            tag = LIFTED
+            elevation = 0f
+        }
+    }
+
+    /** Where [view] is laid out in [parent], at its own size, whatever it's scaled to. */
+    private fun rectIn(view: View, parent: View): Rect {
+        // Android gives its corner as scaled; its middle stays put as it's scaled.
+        val at = IntArray(2).also(view::getLocationInWindow)
+        val origin = IntArray(2).also(parent::getLocationInWindow)
+        val cx = at[0] - origin[0] + view.width * view.scaleX / 2f
+        val cy = at[1] - origin[1] + view.height * view.scaleY / 2f
+        val x = Math.round(cx - view.width / 2f)
+        val y = Math.round(cy - view.height / 2f)
+        return Rect(x, y, x + view.width, y + view.height)
     }
 
     /** Icon and name, lined up with the options below; optional info button on the right. */
@@ -408,22 +475,123 @@ class Overlays(private val root: FrameLayout, private val palette: () -> Palette
         field.post { Ui.showKeyboard(field) }
     }
 
-    /** A card in the middle of the screen, for folders. */
-    /** [backdrop] is the color behind the card (a dim by default). */
-    fun showPanel(card: View, backdrop: Int = 0x80000000.toInt()) {
+    /**
+     * A card in the middle of the screen, for folders. [backdrop] is the color behind it (a dim by
+     * default). With [from] (root coordinates), [grow] opens out of that spot and goes back into it
+     * when closed, as a folder opens out of its icon; the rest of [card] (its title) fades in.
+     * [onClosed] runs once it's closing.
+     */
+    fun showPanel(card: View, backdrop: Int = 0x80000000.toInt(), from: Rect? = null, fromCorner: Float = 0f, grow: View = card, onClosed: (() -> Unit)? = null) {
+        closedInto = if (from != null) onClosed else null
+        growCorner = fromCorner
         val margin = dp(Ui.SPACE_L)
-        card.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER).apply {
+        // A folder is in the middle of the whole screen, as the home screen's own middle.
+        card.layoutParams = if (from != null) FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        else FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER).apply {
             setMargins(margin, insets.top + margin, margin, insets.bottom + margin)
         }
-        card.elevation = dp(12).toFloat()
-        card.scaleX = 0.9f
-        card.scaleY = 0.9f
-        card.alpha = 0f
-        card.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(200).setInterpolator(DecelerateInterpolator(2f)).start()
-        show(card, scrimColor = backdrop)
+        // A see-through card's shadow shows through its own corners, so a growing one has none.
+        if (from == null) card.elevation = dp(12).toFloat()
+        if (from == null) {
+            card.scaleX = 0.9f
+            card.scaleY = 0.9f
+            card.alpha = 0f
+            card.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(200).setInterpolator(DecelerateInterpolator(2f)).start()
+        } else {
+            // Drawn only once it's measured, already shrunk onto the folder.
+            card.alpha = 0f
+            card.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
+                override fun onPreDraw(): Boolean {
+                    card.viewTreeObserver.removeOnPreDrawListener(this)
+                    card.alpha = 1f
+                    shrinkOnto(grow, from)
+                    val corners = Corners(grow)
+                    grow.animate().translationX(0f).translationY(0f).scaleX(1f).scaleY(1f)
+                        .setUpdateListener { corners.update() }
+                        .setDuration(GROW_MS).setInterpolator(DecelerateInterpolator(2f)).start()
+                    corners.update()
+                    siblings(grow).forEach { rest ->
+                        rest.alpha = 0f
+                        rest.animate().alpha(1f).setStartDelay(GROW_MS / 2).setDuration(GROW_MS / 2).start()
+                    }
+                    return true
+                }
+            })
+            grow.setTag(R.id.grows_from, from)
+        }
+        // Growing out of the folder, the card is seen from the first frame: only the dim fades in.
+        show(card, scrimColor = backdrop, fadeCard = from == null)
+        if (from == null) this.onClosed = onClosed
     }
 
-    private fun show(card: View, scrimAlpha: Int = 0, scrimColor: Int = scrimAlpha shl 24) {
+    /** Fades [overlay]'s dim (its background) from [from] to [to] (0 to 255), then runs [then]. */
+    private fun fadeBackdrop(overlay: View, from: Int, to: Int, duration: Long, then: () -> Unit = {}) {
+        val dim = overlay.background ?: return then()
+        android.animation.ValueAnimator.ofInt(from, to).apply {
+            this.duration = duration
+            addUpdateListener { dim.alpha = it.animatedValue as Int }
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: android.animation.Animator) = then()
+            })
+            start()
+        }
+    }
+
+    /** Puts [view] (already laid out) over [target], scaled to its width, faded out. */
+    private fun shrinkOnto(view: View, target: Rect) {
+        val (dx, dy, scale) = onto(view, target)
+        view.pivotX = view.width / 2f
+        view.pivotY = view.height / 2f
+        view.translationX = dx
+        view.translationY = dy
+        view.scaleX = scale
+        view.scaleY = scale
+    }
+
+    /**
+     * Keeps a growing card's corners looking like the icon's while it's small and its own once
+     * full size: drawn shrunk, its own corners would come out a sliver of the icon's.
+     */
+    private inner class Corners(private val view: View) {
+        private val drawable = view.background as? android.graphics.drawable.GradientDrawable
+        private val full = (view.getTag(R.id.grows_corner) as? Float) ?: drawable?.cornerRadius?.also { view.setTag(R.id.grows_corner, it) } ?: 0f
+        private val small = growCorner
+        private val start = (view.getTag(R.id.grows_from) as? Rect)?.let { it.width().toFloat() / view.width.coerceAtLeast(1) } ?: 1f
+
+        fun update() {
+            val d = drawable ?: return
+            if (small <= 0f || start >= 1f) return
+            val scale = view.scaleX.coerceAtLeast(0.01f)
+            val t = ((scale - start) / (1f - start)).coerceIn(0f, 1f)
+            // What the corner looks like on screen, from the icon's to the card's own.
+            val seen = small + (full - small) * t
+            d.cornerRadius = seen / scale
+        }
+    }
+
+    /** The views beside [view] in its parent (a folder's name beside its card). */
+    private fun siblings(view: View): List<View> {
+        val parent = view.parent as? ViewGroup ?: return emptyList()
+        return (0 until parent.childCount).map(parent::getChildAt).filter { it !== view }
+    }
+
+    /** The view in [root] that grows out of a spot ([R.id.grows_from]), if there is one. */
+    private fun growing(root: View): View? {
+        if (root.getTag(R.id.grows_from) is Rect) return root
+        val group = root as? ViewGroup ?: return null
+        for (i in 0 until group.childCount) growing(group.getChildAt(i))?.let { return it }
+        return null
+    }
+
+    /** The move and scale that put [view]'s laid-out middle on [target]'s, as wide as it. */
+    private fun onto(view: View, target: Rect): Triple<Float, Float, Float> {
+        val parent = IntArray(2).also { (view.parent as View).getLocationInWindow(it) }
+        val cx = parent[0] + view.left + view.width / 2f
+        val cy = parent[1] + view.top + view.height / 2f
+        return Triple(target.exactCenterX() - cx, target.exactCenterY() - cy, target.width().toFloat() / view.width.coerceAtLeast(1))
+    }
+
+    private fun show(card: View, scrimAlpha: Int = 0, scrimColor: Int = scrimAlpha shl 24, fadeCard: Boolean = true) {
         // One overlay replacing another keeps what had the highlight before the first.
         if (current == null) focusBefore = root.findFocus()
         if (current != null) {
@@ -443,7 +611,11 @@ class Overlays(private val root: FrameLayout, private val palette: () -> Palette
             addView(card)
         }
         root.addView(overlay, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        overlay.animate().alpha(1f).setDuration(140).start()
+        if (fadeCard) overlay.animate().alpha(1f).setDuration(140).start()
+        else {
+            overlay.alpha = 1f
+            fadeBackdrop(overlay, 0, 255, 140)
+        }
         current = overlay
         setUnderlyingFocusable(false)
         // With the keypad, start on the first option.
@@ -468,7 +640,13 @@ class Overlays(private val root: FrameLayout, private val palette: () -> Palette
     private fun dp(value: Number) = Ui.dp(root.context, value)
 
     companion object {
+        /** How long a folder takes to open out of its icon (ms). */
+        private const val GROW_MS = 260L
+        /** And how long it takes to go back in (ms). */
+        private const val SHRINK_MS = 220L
+
         private const val CARD = "overlay_card"
+        private const val LIFTED = "overlay_lifted"
 
         // Menu geometry, kept together so the pieces stay in proportion.
         private const val MENU_PADDING = 8

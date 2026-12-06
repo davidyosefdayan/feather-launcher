@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Feather Launcher's quill, the same one as in the logo, filling its box. Settings shows it at the
+     top left of its main page, in Feather blue. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="124"
+    android:viewportHeight="124">
+    <group android:translateX="5" android:translateY="-3">
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:fillType="evenOdd"
+            android:pathData="M108.94,4.00C112.34,21.97 109.15,37.78 98.99,51.10L74.02,56.03L92.39,61.36C76.57,81.02 54.57,92.82 33.32,98.51L12.47,123.36Q6.00,126.67 8.13,119.72L28.99,94.87C25.78,77.06 25.73,63.91 29.58,55.71L39.29,68.57L36.48,42.68C56.54,17.17 81.97,4.89 108.94,4.00ZM92.76,20.67L95.32,22.82L35.94,93.99L32.99,91.51Z" />
+    </group>
+</vector>

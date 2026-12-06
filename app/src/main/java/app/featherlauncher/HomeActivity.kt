@@ -73,6 +73,7 @@ class HomeActivity : Activity(), HomeScreen.Host {
     private var mediaFor: String? = null
     private lateinit var searchIcon: ImageView
     private lateinit var searchClear: ImageView
+    private lateinit var searchSettings: ImageView
     private lateinit var categories: Categories
     /** Category chosen with the chips; null is All. */
     private var category: String? = null
@@ -109,6 +110,7 @@ class HomeActivity : Activity(), HomeScreen.Host {
         smartSearch = SmartSearch(this) { startSafely(it) }
         searchIcon = findViewById(R.id.search_icon)
         searchClear = findViewById(R.id.search_clear)
+        searchSettings = findViewById(R.id.search_settings)
         overlays = Overlays(findViewById(R.id.root)) { palette }
         shortcuts = Shortcuts(this)
         categories = Categories(this)
@@ -164,7 +166,11 @@ class HomeActivity : Activity(), HomeScreen.Host {
         super.onDestroy()
     }
 
-    private fun currentPalette() = Palette.from(this, prefs.colorStyle, prefs.themeMode, prefs.accentColor)
+    /**
+     * Things on the wallpaper (app list, dock, folders, search) take the wallpaper's colors from it;
+     * menus and sheets are Feather's own, so their buttons and highlights are Feather blue.
+     */
+    private fun currentPalette() = Palette.feather(this, prefs.themeMode, prefs.colorStyle, prefs.accentColor)
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
@@ -220,6 +226,8 @@ class HomeActivity : Activity(), HomeScreen.Host {
         searchIcon.imageTintList = android.content.res.ColorStateList.valueOf(palette.onWallSecondary)
         searchClear.imageTintList = android.content.res.ColorStateList.valueOf(palette.onWallSecondary)
         searchClear.background = Ui.pressable(this, Ui.RADIUS_PILL, focusColor = palette.onWall)
+        searchSettings.imageTintList = android.content.res.ColorStateList.valueOf(palette.onWallSecondary)
+        searchSettings.background = Ui.pressable(this, Ui.RADIUS_PILL, focusColor = palette.onWall)
         // With the keypad, the search bar (not the text box in it) holds the highlight, with the same
         // ring as everything else; see openSearch.
         findViewById<View>(R.id.search_bar).apply {
@@ -516,8 +524,10 @@ class HomeActivity : Activity(), HomeScreen.Host {
             onClick = { entry, view -> choose(entry, view) },
             onLongClick = { entry, view ->
                 // Only a finger's hold can turn into a drag; held with the keypad, the next touch would pick it up.
-                if (view.isInTouchMode) appDrag.arm(entry, view)
-                appMenu(entry, view)
+                if (view.isInTouchMode) {
+                    appDrag.arm(entry, view)
+                    pickUp.hold(view) { appMenu(entry, view, lifted = true) }
+                } else appMenu(entry, view)
             },
         )
         adapter.palette = palette
@@ -529,6 +539,7 @@ class HomeActivity : Activity(), HomeScreen.Host {
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
             override fun afterTextChanged(s: Editable?) {
                 searchClear.visibility = if (s.isNullOrEmpty()) View.GONE else View.VISIBLE
+                searchSettings.visibility = if (s.isNullOrEmpty()) View.VISIBLE else View.GONE
                 expanded.clear()
                 updateResults()
             }
@@ -538,6 +549,9 @@ class HomeActivity : Activity(), HomeScreen.Host {
             true
         }
         searchClear.setOnClickListener { search.setText("") }
+        searchSettings.setOnClickListener {
+            startActivity(Intent(this, SettingsActivity::class.java).putExtra(SettingsActivity.EXTRA_PAGE, SettingsActivity.Page.SEARCH.name))
+        }
         findViewById<View>(R.id.drawer_search).setOnClickListener { openSearch() }
         findViewById<View>(R.id.drawer_more).setOnClickListener { appListMenu(it) }
 
@@ -919,13 +933,13 @@ class HomeActivity : Activity(), HomeScreen.Host {
         chips.removeAllViews()
         options.forEach { c ->
             val selected = c?.id == chipCategory
-            val fg = if (selected) palette.drawer or 0xFF000000.toInt() else palette.onWall
+            val fg = if (selected) palette.onHomeAccent else palette.onWall
             chips.addView(LinearLayout(this).apply {
                 tag = c?.id
                 orientation = LinearLayout.HORIZONTAL
                 gravity = android.view.Gravity.CENTER_VERTICAL
                 setPadding(dp(if (c == null) 16 else 12), 0, dp(16), 0)
-                background = Ui.rounded(this@HomeActivity, if (selected) palette.onWall else palette.glass, Ui.RADIUS_PILL)
+                background = Ui.rounded(this@HomeActivity, if (selected) palette.homeAccent else palette.glass, Ui.RADIUS_PILL)
                 // On the filled (light) chip the ring takes the text's dark color so it still shows.
                 foreground = Ui.pressable(this@HomeActivity, Ui.RADIUS_PILL, focusColor = fg)
                 isFocusable = true
@@ -1127,14 +1141,14 @@ class HomeActivity : Activity(), HomeScreen.Host {
         val withNew = repo.apps.filter { newApps.isNew(it) && it.key !in prefs.hidden }.map { categories.of(it) }.toSet()
         // Opening the app list asks every time; the same tabs are left as they are (a tab let go
         // of where it was picked up goes back into line).
-        val key = listOf(shown.map { listOf(it.id, it.name, it.iconRes, it.filledIconRes) }, category, showingHidden, withNew, palette)
+        val key = listOf(shown.map { listOf(it.id, it.name, it.iconRes, it.filledIconRes) }, category, showingHidden, withNew, palette, prefs.iconShape)
         if (key == tabsShown && tabs.childCount == shown.size) {
             for (i in 0 until tabs.childCount) tabs.getChildAt(i).translationX = 0f
             return
         }
         tabsShown = key
-        // Same proportions as the dock: its corner is the same share of its height.
-        tabs.background = Ui.rounded(this, palette.glass, Ui.RADIUS_BAR * TAB_BAR_HEIGHT / Ui.DOCK_HEIGHT, palette.hairline)
+        // Same proportions as the dock: its corner is the same share of its height, in every icon shape.
+        tabs.background = Ui.rounded(this, palette.glass, Workspace.dockRadius(prefs.showLabels) * TAB_BAR_HEIGHT / Workspace.dockHeight(), palette.hairline)
         tabs.removeAllViews()
         // Tabs share the bar's width; with more than fit, they keep a minimum size and the bar scrolls.
         val fits = shown.size <= MAX_FITTING_TABS
@@ -1147,7 +1161,7 @@ class HomeActivity : Activity(), HomeScreen.Host {
                 foreground = Ui.pressable(this@HomeActivity, Ui.RADIUS_L, focusColor = palette.onWall)
                 addView(ImageView(this@HomeActivity).apply {
                     setImageResource(if (selected) c.filledIconRes else c.iconRes)
-                    imageTintList = android.content.res.ColorStateList.valueOf(if (selected) palette.onWall else palette.onWallSecondary)
+                    imageTintList = android.content.res.ColorStateList.valueOf(if (selected) palette.homeAccent else palette.onWallSecondary)
                 }, FrameLayout.LayoutParams(dp(24), dp(24), android.view.Gravity.CENTER))
                 if (c.id in withNew) addView(View(this@HomeActivity).apply {
                     background = android.graphics.drawable.GradientDrawable().apply {
@@ -1165,8 +1179,10 @@ class HomeActivity : Activity(), HomeScreen.Host {
                 }
                 setOnLongClickListener {
                     it.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                    if (it.isInTouchMode) tabDrag.arm(c.id, it)
-                    categoryMenu(c, it)
+                    if (it.isInTouchMode) {
+                        tabDrag.arm(c.id, it)
+                        pickUp.hold(it, shown = it) { categoryMenu(c, it, lifted = true) }
+                    } else categoryMenu(c, it)
                     true
                 }
             }, if (fits) LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
@@ -1204,6 +1220,7 @@ class HomeActivity : Activity(), HomeScreen.Host {
                 MotionEvent.ACTION_MOVE -> {
                     if (!active && kotlin.math.abs(ev.rawX - downX) > slop) {
                         active = true
+                        pickUp.cancel()
                         overlays.dismiss()
                         cancelViewTouches()
                     }
@@ -1211,6 +1228,9 @@ class HomeActivity : Activity(), HomeScreen.Host {
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     val wasActive = active
+                    if (!active) {
+                        if (ev.actionMasked == MotionEvent.ACTION_UP) pickUp.letGo() else pickUp.cancel(animate = true)
+                    }
                     armed = false
                     active = false
                     if (wasActive) {
@@ -1240,11 +1260,16 @@ class HomeActivity : Activity(), HomeScreen.Host {
             // Offset from where the tab sits in the bar (worked out from its slot, since the
             // bar may not have laid out again yet after a reorder).
             view.translationX = x - grab - (bar.left + tabWidth * (to + 0.5f))
-            view.scaleX = 1.15f
-            view.scaleY = 1.15f
+            // Lifted, as everything picked up is.
+            val lift = PickUp.scale(view)
+            view.scaleX = lift
+            view.scaleY = lift
         }
     }
     private var lastTouchX = 0f
+
+    /** The one hold in the app list: an app or a tab lifts, then its menu or a drag ([PickUp]). */
+    private val pickUp by lazy { PickUp(findViewById(R.id.root)) }
 
     /**
      * Dragging an app in the app list. After a long press, moving the finger closes the menu and
@@ -1260,6 +1285,9 @@ class HomeActivity : Activity(), HomeScreen.Host {
         private var downX = 0f
         private var downY = 0f
         private var floating: ImageView? = null
+        /** Where the finger holds the floating icon, from its corner. */
+        private var grabX = 0f
+        private var grabY = 0f
         private var zone: DropZone? = null
         private var hoverTab: String? = null
         private val slop by lazy { android.view.ViewConfiguration.get(this@HomeActivity).scaledTouchSlop }
@@ -1278,12 +1306,16 @@ class HomeActivity : Activity(), HomeScreen.Host {
             if (!armed) return false
             when (ev.actionMasked) {
                 MotionEvent.ACTION_MOVE -> {
-                    if (!active && kotlin.math.hypot(ev.rawX - downX, ev.rawY - downY) > slop) start()
+                    if (!active && kotlin.math.hypot(ev.rawX - downX, ev.rawY - downY) > slop) {
+                        pickUp.cancel()
+                        start()
+                    }
                     if (active) move(ev.rawX, ev.rawY)
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     val wasActive = active
                     if (active) finish()
+                    else if (ev.actionMasked == MotionEvent.ACTION_UP) pickUp.letGo() else pickUp.cancel(animate = true)
                     armed = false
                     return wasActive
                 }
@@ -1296,6 +1328,8 @@ class HomeActivity : Activity(), HomeScreen.Host {
             armed = true
             entry = app
             tile = null
+            downX = x
+            downY = y
             start()
             move(x, y)
         }
@@ -1305,14 +1339,14 @@ class HomeActivity : Activity(), HomeScreen.Host {
             overlays.dismiss()
             cancelViewTouches()
             val app = entry ?: return
+            // Picked up from where its icon is, held where the finger pressed it, lifted as it was held.
+            val icon = tile?.let(PickUp::lifted)
             val size = dp(54)
-            floating = ImageView(this@HomeActivity).apply {
-                setImageBitmap(repo.icon(app))
-                elevation = dp(12).toFloat()
-                scaleX = 1.1f
-                scaleY = 1.1f
-                root.addView(this, FrameLayout.LayoutParams(size, size))
-            }
+            val origin = icon?.let(::rectOf) ?: android.graphics.Rect(downX.toInt() - size / 2, downY.toInt() - size / 2, downX.toInt() + size / 2, downY.toInt() + size / 2)
+            grabX = downX - origin.left
+            grabY = downY - origin.top
+            val bitmap = repo.icon(app) ?: return
+            floating = PickUp.floating(root, bitmap, origin, PickUp.scale(this@HomeActivity, origin.width(), origin.height()))
             adapter.dragging = app
             adapter.notifyDataSetChanged()
             // Slots are measured once the list has redrawn with the dragged tile left empty.
@@ -1323,8 +1357,8 @@ class HomeActivity : Activity(), HomeScreen.Host {
 
         private fun move(x: Float, y: Float) {
             val view = floating ?: return
-            view.x = x - view.width / 2f
-            view.y = y - view.height / 2f
+            view.x = x - grabX
+            view.y = y - grabY
 
             // Over the top target: hold to hand the app to the home screen.
             val overZone = overTop(y)
@@ -1542,7 +1576,7 @@ class HomeActivity : Activity(), HomeScreen.Host {
         MenuItem("Settings", R.drawable.ic_settings, badge = Updates.get(this).available != null) { startActivity(Intent(this, SettingsActivity::class.java)) },
     ), rectOf(anchor))
 
-    private fun categoryMenu(c: Categories.Item, tab: View) {
+    private fun categoryMenu(c: Categories.Item, tab: View, lifted: Boolean = false) {
         val items = listOfNotNull(
             MenuItem("Add category", R.drawable.ic_add) { newCategory(null) },
             // Moving with the arrow keys, for a menu opened from the keypad: a finger drags the tab.
@@ -1556,7 +1590,7 @@ class HomeActivity : Activity(), HomeScreen.Host {
             },
         )
         val remove = MenuItem("Remove", R.drawable.ic_delete, danger = true) { confirmRemoveCategory(c) }
-        overlays.showMenu(c.name, listOf(items, listOf(remove)), rectOf(tab), iconRes = c.iconRes)
+        overlays.showMenu(c.name, listOf(items, listOf(remove)), rectOf(tab), iconRes = c.iconRes, lifted = tab.takeIf { lifted })
     }
 
     /** Removing a category can't be undone, so it's asked first, as deleting a page is. */
@@ -2005,10 +2039,10 @@ class HomeActivity : Activity(), HomeScreen.Host {
         if (from == null || from === list || from === focusPark) return moveInList(true)
         val bar = findViewById<View>(R.id.search_bar)
         if (from === bar && direction == View.FOCUS_RIGHT) {
-            if (searchClear.visibility == View.VISIBLE) searchClear.requestFocusFromTouch()
+            listOf(searchClear, searchSettings).firstOrNull { it.visibility == View.VISIBLE }?.requestFocusFromTouch()
             return
         }
-        if (from === searchClear && direction == View.FOCUS_LEFT) {
+        if ((from === searchClear || from === searchSettings) && direction == View.FOCUS_LEFT) {
             bar.requestFocusFromTouch()
             return
         }
@@ -2197,12 +2231,9 @@ class HomeActivity : Activity(), HomeScreen.Host {
         MenuItem("Pages", R.drawable.ic_grid) { PagesScreen(this, home, homeScreen, overlays) { palette }.open() },
         MenuItem("Wallpaper", R.drawable.ic_wallpaper) { startActivity(Intent(this, WallpaperActivity::class.java)) },
         MenuItem("Settings", R.drawable.ic_settings, badge = Updates.get(this).available != null) { startActivity(Intent(this, SettingsActivity::class.java)) },
-        MenuItem("Share Feather", R.drawable.ic_share) {
-            startActivity(Intent(this, SettingsActivity::class.java).putExtra(SettingsActivity.EXTRA_PAGE, SettingsActivity.Page.SHARE.name))
-        }.takeIf { prefs.shareInMenu },
     )
 
-    private fun appMenu(entry: AppEntry, row: View) {
+    private fun appMenu(entry: AppEntry, row: View, lifted: Boolean = false) {
         val hidden = entry.key in prefs.hidden
         overlays.showMenu(
             entry.label,
@@ -2234,6 +2265,8 @@ class HomeActivity : Activity(), HomeScreen.Host {
             ),
             rectOf(row),
             repo.icon(entry),
+            // Held up with a finger, its icon stays lifted above the menu's dim.
+            lifted = if (lifted) PickUp.lifted(row) else null,
         ) { showAppInfo(entry) }
     }
 
@@ -2411,6 +2444,7 @@ class HomeActivity : Activity(), HomeScreen.Host {
         // Locked apps go straight to the limit's screen, without showing the app first.
         if (limits.isLocked(entry.packageName)) return startActivity(LimitActivity.intent(this, entry.packageName))
         val bounds = from?.let { v -> Rect().also { v.getGlobalVisibleRect(it) } }
+        // The app grows out of its icon until it fills the screen.
         val options = from?.let { ActivityOptions.makeScaleUpAnimation(it, 0, 0, it.width, it.height).toBundle() }
         try {
             launcherApps.startMainActivity(entry.component, Process.myUserHandle(), bounds, options)

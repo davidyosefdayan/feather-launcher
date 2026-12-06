@@ -484,7 +484,7 @@ class CalendarWidget(context: Context, item: HomeItem) : CardWidget(context, ite
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        // Centred while they fit; from the top, scrolling, when there are more.
+        // Centered while they fit; from the top, scrolling, when there are more.
         val scroll = android.widget.ScrollView(context).apply {
             isFillViewport = true
             isVerticalScrollBarEnabled = false

@@ -13,7 +13,7 @@ import android.widget.TextView
 /** An app on the home screen or in the dock: icon, with its name underneath outside the dock. */
 @SuppressLint("ViewConstructor")
 class AppIconView(context: Context, val item: HomeItem) : LinearLayout(context) {
-    private val icon = ImageView(context)
+    private val icon = AppIcon(context)
     private val label = NameView(context)
 
     init {
@@ -39,7 +39,6 @@ class AppIconView(context: Context, val item: HomeItem) : LinearLayout(context) 
             height = dp(LABEL_HEIGHT)
         }
         addView(label, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        pressScale()
     }
 
     /** Icon size in dp: [ICON], or [LARGE_ICON] with names turned off. */
@@ -79,6 +78,7 @@ class AppIconView(context: Context, val item: HomeItem) : LinearLayout(context) 
     private var shownBitmap: Bitmap? = null
     private var shownMarks: List<Any>? = null
 
+
     /** The icon's bounds in this view, for the keypad highlight and drag image. */
     val iconView: ImageView get() = icon
 
@@ -96,6 +96,8 @@ class AppIconView(context: Context, val item: HomeItem) : LinearLayout(context) 
     companion object {
         /** An icon's name, a widget's too ([CellLayout]): its text size (sp) and the room at its sides (dp). */
         const val NAME_SP = 12f
+        /** The shade over a pressed icon. */
+        const val PRESSED = 0x40000000
         const val NAME_PADDING = 4
 
         /** The letter spacing for [name] in [room] px: a little closer when that makes it fit. */
@@ -134,7 +136,7 @@ class AppIconView(context: Context, val item: HomeItem) : LinearLayout(context) 
 }
 
 /**
- * The built-in clock, always centred. On top, one small line about the day: the date, the
+ * The built-in clock, always centered. On top, one small line about the day: the date, the
  * Hebrew date, the parsha and the like. Under it the time, as large as the widget
  * allows, and under that the weather and what's coming up. Transparent, straight on the
  * wallpaper in white, or Solid, on a card in the wallpaper's colors ([Prefs.widgetSolid]).
@@ -446,3 +448,34 @@ private const val EDGE = 20
 
 /** Padding around the clock's time so its shadow isn't clipped. */
 private const val SHADOW_ROOM = 12
+
+/**
+ * The icon itself, which darkens in its own shape while pressed, as buttons do, without
+ * changing size. Drawn under any badge (the view's foreground). The same on the home screen
+ * and in the app list; it takes its pressed state from its parent, the whole app.
+ */
+class AppIcon(context: Context) : ImageView(context) {
+    private val shade = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = AppIconView.PRESSED }
+
+    /** Held up ([PickUp]): it's picked up, not pressed, so it isn't shaded. */
+    var lifted = false
+        set(value) {
+            if (field == value) return
+            field = value
+            invalidate()
+        }
+
+    override fun onDraw(canvas: android.graphics.Canvas) {
+        super.onDraw(canvas)
+        if (!isPressed || lifted) return
+        canvas.save()
+        canvas.translate(paddingLeft.toFloat(), paddingTop.toFloat())
+        canvas.drawPath(AppIconView.shape.path((width - paddingLeft - paddingRight).toFloat()), shade)
+        canvas.restore()
+    }
+
+    override fun drawableStateChanged() {
+        super.drawableStateChanged()
+        invalidate()
+    }
+}

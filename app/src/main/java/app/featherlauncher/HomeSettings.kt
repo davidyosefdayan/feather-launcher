@@ -279,9 +279,11 @@ class HomePreview(private val activity: SettingsActivity, private val p: Palette
         scaled(rect)
         paint.shader = null
         paint.color = p.dock
-        canvas.drawRoundRect(rect, Ui.RADIUS_BAR * k, Ui.RADIUS_BAR * k, paint)
         // The dock's apps sit together in the middle, as far apart as when it's full (see CellLayout.edgeGap).
         val edge = (g.dockHeight - icon) / 2
+        // Its corners follow the icons' shape, as on the home screen (see Workspace.dockRadius).
+        val dockRadius = (activity.prefs.iconShape.corner * icon + edge) * k
+        canvas.drawRoundRect(rect, dockRadius, dockRadius, paint)
         val step = if (g.cols > 1) (barW - 2 * edge - icon) / (g.cols - 1) else barW
         // With the empty cells marked, the dock's free places show too, after its apps, where
         // the next app would go: it's drawn as it would be full.

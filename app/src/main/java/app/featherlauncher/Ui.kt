@@ -87,7 +87,7 @@ object Ui {
             addState(intArrayOf(), android.graphics.drawable.ColorDrawable(0))
         }
 
-    /** For app icons: no box when tapped (the icon shrinks instead, see [pressScale]), only the focus ring. */
+    /** For app icons: nothing when tapped (the app or folder opening out of it is the feedback), only the focus ring. */
     fun focusHighlight(context: Context, radiusDp: Int): Drawable = focusRing(context, radiusDp, 0xFFFFFFFF.toInt())
 
     /** Touch ripple, plus the focus ring when the keypad is on the view. */
@@ -150,14 +150,3 @@ fun TextView.style(style: TextStyle, color: Int) {
 
 fun View.dp(value: Number) = Ui.dp(context, value)
 
-/** Shrinks the view slightly while it's pressed, as tap feedback for icons. */
-@android.annotation.SuppressLint("ClickableViewAccessibility")
-fun View.pressScale() = setOnTouchListener { v, event ->
-    when (event.actionMasked) {
-        android.view.MotionEvent.ACTION_DOWN ->
-            v.animate().scaleX(0.9f).scaleY(0.9f).setDuration(90).start()
-        android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL ->
-            v.animate().scaleX(1f).scaleY(1f).setDuration(140).start()
-    }
-    false
-}

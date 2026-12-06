@@ -118,6 +118,8 @@ object Components {
         trailing: View? = null,
         /** A second line under the label, for values too long to sit on the right. */
         subtitle: String? = null,
+        /** The icon's own color, as on Settings' main page, where each row's icon has one. */
+        iconColor: Int? = null,
         onClick: () -> Unit,
     ): View = LinearLayout(ctx).apply {
         orientation = LinearLayout.HORIZONTAL
@@ -129,7 +131,7 @@ object Components {
         // 0: no icon, for rows on a page about one thing, where icons would all look alike.
         if (icon != 0) addView(ImageView(ctx).apply {
             setImageResource(icon)
-            imageTintList = ColorStateList.valueOf(if (color == p.text) p.textSecondary else color)
+            imageTintList = ColorStateList.valueOf(iconColor ?: if (color == p.text) p.textSecondary else color)
         }, LinearLayout.LayoutParams(dp(ctx, 22), dp(ctx, 22)))
         addView(LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
@@ -228,13 +230,25 @@ object Components {
         close: Boolean = false,
         color: Int = p.text,
         action: View? = null,
+        /**
+         * A first page, like the main Settings page: Feather's quill in place of Back, as Smart
+         * Launcher shows its logo there. Android's own Back still leaves.
+         */
+        logo: Boolean = false,
         onNav: () -> Unit,
     ) = LinearLayout(ctx).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
         minimumHeight = dp(ctx, 64) + top
         setPadding(dp(ctx, Ui.SPACE_S), top, dp(ctx, Ui.SPACE_L), 0)
-        addView(ImageView(ctx).apply {
+        if (logo) addView(ImageView(ctx).apply {
+            setImageResource(R.drawable.ic_quill)
+            imageTintList = ColorStateList.valueOf(p.accent)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setPadding(dp(ctx, 10), dp(ctx, 10), dp(ctx, 10), dp(ctx, 10))
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }, LinearLayout.LayoutParams(dp(ctx, 48), dp(ctx, 48)))
+        else addView(ImageView(ctx).apply {
             setImageResource(if (close) R.drawable.ic_close else R.drawable.ic_arrow_back)
             imageTintList = ColorStateList.valueOf(color)
             scaleType = ImageView.ScaleType.CENTER_INSIDE
@@ -531,45 +545,6 @@ object Components {
             canvas.translate((width - size) / 2, (height - size) / 2)
             canvas.drawPath(shape.path(size), paint)
             canvas.restore()
-        }
-    }
-
-    /** A bar of every hue; dragging along it picks a color, shown in [preview]. */
-    fun hueSlider(ctx: Context, initial: Int, onChange: (Int) -> Unit): View = object : View(ctx) {
-        private val hsv = FloatArray(3).also { android.graphics.Color.colorToHSV(initial, it) }
-        private var hue = hsv[0]
-        private val bar = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
-        private val knob = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
-        private val ring = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-            style = android.graphics.Paint.Style.STROKE
-            strokeWidth = dp(ctx, 3).toFloat()
-            color = android.graphics.Color.WHITE
-        }
-        private fun colorAt(h: Float) = android.graphics.Color.HSVToColor(floatArrayOf(h, 0.6f, 0.9f))
-
-        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-            bar.shader = android.graphics.LinearGradient(0f, 0f, w.toFloat(), 0f,
-                IntArray(13) { colorAt(it * 30f) }, null, android.graphics.Shader.TileMode.CLAMP)
-        }
-
-        override fun onDraw(canvas: android.graphics.Canvas) {
-            val r = height / 2f
-            val track = dp(ctx, 12).toFloat()
-            canvas.drawRoundRect(r, r - track / 2, width - r, r + track / 2, track / 2, track / 2, bar)
-            val x = r + (width - 2 * r) * hue / 360f
-            knob.color = colorAt(hue)
-            canvas.drawCircle(x, r, r - dp(ctx, 3), knob)
-            canvas.drawCircle(x, r, r - dp(ctx, 3), ring)
-        }
-
-        @android.annotation.SuppressLint("ClickableViewAccessibility")
-        override fun onTouchEvent(event: android.view.MotionEvent): Boolean {
-            parent.requestDisallowInterceptTouchEvent(true)
-            val r = height / 2f
-            hue = ((event.x - r) / (width - 2 * r) * 360f).coerceIn(0f, 359f)
-            invalidate()
-            if (event.actionMasked == android.view.MotionEvent.ACTION_UP) onChange(colorAt(hue))
-            return true
         }
     }
 

@@ -216,7 +216,7 @@ class SettingsActivity : Activity() {
 
     /** Draws the whole page from the current settings; called again after every change. */
     internal fun build(scrollTo: Int? = null) {
-        palette = Palette.from(this, prefs.colorStyle, prefs.themeMode, prefs.accentColor)
+        palette = Palette.feather(this, prefs.themeMode)
         val p = palette
         val scrollY = scrollTo ?: if (::scroll.isInitialized) scroll.scrollY else 0
         root.removeAllViews()
@@ -329,6 +329,7 @@ class SettingsActivity : Activity() {
             gridPick = null
             open(Page.HOME)
         },
+        logo = current == Page.MAIN,
     ) { back() }
 
     /** The app grid size picked on its page, until Apply (null: the one in use). */
@@ -436,26 +437,34 @@ class SettingsActivity : Activity() {
         val limitsOn = AppLimits.get(this).limits.filter { it.enabled }
         val hiddenCount = prefs.hidden.size
         val keyCount = KeyShortcuts.get(this).list.size
+        // How everything looks; then the places Feather draws (home screen, app list, search);
+        // then what Feather does; then Feather itself.
         content.addView(spacer())
         content.addView(Components.group(this, p, listOf(
             pageRow(p, Page.APPEARANCE,
-                "${prefs.themeMode.label} · ${if (prefs.accentColor == 0) "Match wallpaper" else accentName()}"),
+                "${prefs.themeMode.label} · ${if (prefs.homeColor == 0 && prefs.accentColor == 0) "Colors from wallpaper" else "Your colors"}"),
             // A page of its own, next to Appearance, as on Pixel, Samsung and iPhone.
             Components.row(this, p, SettingsIndex.iconOf(null), "Wallpaper", subtitle = CurrentWallpaper.name(this),
-                chevron = true, inset = Ui.SPACE_L) {
+                chevron = true, inset = Ui.SPACE_L, iconColor = SettingsIndex.colorOf(p, null)) {
                 startActivity(Intent(this, WallpaperActivity::class.java))
             },
+        )))
+        content.addView(spacer())
+        content.addView(Components.group(this, p, listOf(
             pageRow(p, Page.HOME, prefs.homeSize.label + if (prefs.showDock) "" else " · Dock off"),
             pageRow(p, Page.APP_LIST,
                 "${if (prefs.drawerCategories) "Categories" else "All apps"} · ${if (prefs.drawerGrid) "Grid" else "List"}"),
+            pageRow(p, Page.SEARCH, SearchSection.entries.filter { prefs.searchShows(it) }.let { on ->
+                when (on.size) { SearchSection.entries.size -> "All results"; 0 -> "Off"; else -> on.joinToString(", ") { it.title } }
+            }),
+        )))
+        content.addView(spacer())
+        content.addView(Components.group(this, p, listOf(
             pageRow(p, Page.CALENDAR, listOfNotNull(
                 prefs.chosenPlace?.name ?: "Current location",
                 prefs.secondCalendar.takeIf { it != SecondCalendar.NONE }?.let { "${it.label} date" },
                 if (prefs.dailyZmanim) "Zmanim" else "Sunrise and sunset",
             ).joinToString(" · ")),
-        )))
-        content.addView(spacer())
-        content.addView(Components.group(this, p, listOf(
             pageRow(p, Page.KEYS,
                 "Swipe down for ${if (prefs.swipeDownSearch) "Smart Search" else "notifications"}" +
                     when (keyCount) { 0 -> ""; 1 -> " · 1 shortcut"; else -> " · $keyCount shortcuts" }),
@@ -464,14 +473,11 @@ class SettingsActivity : Activity() {
                 !app.featherlauncher.keyboard.KeyboardSettings.isSelected(this) -> "Not in use"
                 else -> app.featherlauncher.keyboard.KeyboardSettings(this).languages.joinToString(", ") { it.englishName }
             }),
-            pageRow(p, Page.SEARCH, SearchSection.entries.filter { prefs.searchShows(it) }.let { on ->
-                when (on.size) { SearchSection.entries.size -> "All results"; 0 -> "Off"; else -> on.joinToString(", ") { it.title } }
-            }),
-            pageRow(p, Page.LIMITS,
-                if (limitsOn.isEmpty()) "Off" else limitsOn.joinToString(", ") { it.name }),
             pageRow(p, Page.NOTIFICATIONS, NotificationFilters.get(this).filters.count { it.enabled }.let {
                 if (it == 0) "No filters" else if (it == 1) "1 filter" else "$it filters"
             }),
+            pageRow(p, Page.LIMITS,
+                if (limitsOn.isEmpty()) "Off" else limitsOn.joinToString(", ") { it.name }),
             pageRow(p, Page.HIDDEN,
                 (if (hiddenCount == 0) "None" else "$hiddenCount apps") + if (prefs.hiddenPin != null) " · PIN on" else ""),
         )))
@@ -528,7 +534,8 @@ class SettingsActivity : Activity() {
     }
 
     private fun pageRow(p: Palette, page: Page, summary: String) =
-        Components.row(this, p, SettingsIndex.iconOf(page), page.title, subtitle = summary, chevron = true, inset = Ui.SPACE_L) {
+        Components.row(this, p, SettingsIndex.iconOf(page), page.title, subtitle = summary, chevron = true, inset = Ui.SPACE_L,
+            iconColor = SettingsIndex.colorOf(p, page)) {
             if (page == Page.HIDDEN && prefs.hiddenPin != null) PinPad.ask(this, palette, overlays, prefs.hiddenPin!!, "To change hidden apps") { open(page) }
             else open(page)
         }
@@ -544,9 +551,13 @@ class SettingsActivity : Activity() {
     // Every setting is a row showing its current value; tapping it opens the choices.
 
     private fun appearance(p: Palette) {
-        content.addView(spacer())
+        previewSlot = FrameLayout(this)
+        content.addView(previewSlot)
+        refreshPreview()
         val shape = prefs.iconShape
         val look = prefs.iconLook
+        content.addView(heading(p, "Colors"))
+        content.addView(spacer())
         content.addView(Components.group(this, p, listOf(
             Components.row(this, p, 0, "Theme", prefs.themeMode.label, chevron = true, inset = Ui.SPACE_L) {
                 val pictures = listOf(OptionPicture.Kind.THEME_PHONE, OptionPicture.Kind.THEME_LIGHT, OptionPicture.Kind.THEME_DARK)
@@ -556,9 +567,17 @@ class SettingsActivity : Activity() {
                     build()
                 }
             },
-            Components.row(this, p, 0, "Accent color",
-                accentName(), chevron = true, inset = Ui.SPACE_L,
-                trailing = Components.dot(this, p.accent)) { accentSheet() },
+            Components.row(this, p, 0, "Background color", colorName(prefs.homeColor), chevron = true, inset = Ui.SPACE_L,
+                trailing = Components.dot(this, homeTone), subtitle = "Dock, widgets and app list") {
+                colorSheet("Background color", prefs.homeColor,
+                    Palette.from(this, prefs.colorStyle, prefs.themeMode, prefs.accentColor, homeColor = 0).piece or OPAQUE) { prefs.homeColor = it }
+            },
+            Components.row(this, p, 0, "Accent color", colorName(prefs.accentColor), chevron = true, inset = Ui.SPACE_L,
+                trailing = Components.dot(this, userAccent), subtitle = "Clock, buttons and selected tabs") {
+                colorSheet("Accent color", prefs.accentColor,
+                    Palette.from(this, prefs.colorStyle, prefs.themeMode, 0).homeAccent) { prefs.accentColor = it }
+            },
+            transparencyRow(p),
         )))
         content.addView(heading(p, "Icons"))
         content.addView(spacer())
@@ -612,126 +631,127 @@ class SettingsActivity : Activity() {
         setImageBitmap(prefs.iconShape.render(drawable, dp(44), iconLook, DarkMode.tint(this@SettingsActivity, prefs), mono))
     }
 
-    /** From the wallpaper (automatically), one of the wallpaper's own colors, or any color on the slider. */
+    /** An app's icon as the home screen draws it now: its shape and style (for the preview on Appearance). */
+    internal fun renderIcon(drawable: android.graphics.drawable.Drawable, size: Int, component: android.content.ComponentName): android.graphics.Bitmap {
+        val iconLook = when (prefs.iconLook) {
+            IconLookSetting.AUTO -> if (DarkMode.isDarkTheme(this, prefs)) IconLook.DARK else IconLook.NORMAL
+            IconLookSetting.LIGHT -> IconLook.NORMAL
+            IconLookSetting.DARK -> IconLook.DARK
+            IconLookSetting.TINTED -> IconLook.TINTED
+        }
+        val mono = if (iconLook == IconLook.TINTED && Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU)
+            IconLooks.monochromeOf(this, component) else null
+        return prefs.iconShape.render(drawable, size, iconLook, DarkMode.tint(this, prefs), mono)
+    }
+
+    /** The accent the home screen uses, which the Accent color setting picks; Settings itself is in Feather blue. */
+    private val userAccent get() = Palette.from(this, prefs.colorStyle, prefs.themeMode, prefs.accentColor).homeAccent
+
+    /** The home color in use: the dock and widgets' color, without its transparency. */
+    private val homeTone get() = Palette.from(this, prefs.colorStyle, prefs.themeMode, prefs.accentColor).piece or OPAQUE
+
+    /** Where the preview at the top of Appearance goes, so a change can draw it again in place. */
+    private lateinit var previewSlot: FrameLayout
+    /** The wallpaper's picture for the preview, read once while Settings is open. */
+    internal var previewPicture: android.graphics.Bitmap? = null
+
+    private fun refreshPreview() {
+        if (!::previewSlot.isInitialized) return
+        previewSlot.removeAllViews()
+        previewSlot.addView(AppearancePreview(this).build(Palette.feather(this, prefs.themeMode, prefs.colorStyle, prefs.accentColor)))
+    }
+
     /**
-     * Accent color: round swatches, as Pixel shows its colors, in three groups. Wallpaper colors
-     * (the first one follows the wallpaper when it changes, the others keep that color), a few
-     * other colors, and any color on the slider. Each swatch shows the accent over the lighter
-     * color Feather fills things with, so it looks as it will in the app.
+     * Home color or Accent color: a Match wallpaper switch, then any color on a picker, with the
+     * wallpaper's own colors under it as quick choices. With Match wallpaper on, the picker moves to
+     * the color the wallpaper gives ([auto]) and fades, so turning it on visibly does something;
+     * touching the picker turns it off.
      */
-    private fun accentSheet() {
+    private fun colorSheet(title: String, chosen: Int, auto: Int, save: (Int) -> Unit) {
         val p = palette
-        val mode = prefs.themeMode
-        val chosen = prefs.accentColor
-        val wallColors = Palette.wallpaperColors(this)
-        fun swatch(color: Int, description: String) =
-            Triple(color, description, Palette.from(this, ColorStyle.WALLPAPER, mode, color))
-        val wallpaper = listOf(swatch(0, "Match wallpaper")) +
-            wallColors.mapIndexed { i, c -> swatch(c, "Wallpaper color ${i + 1}") }
-        val others = ACCENT_PRESETS.map { (name, hue) -> swatch(presetColor(hue), name) }
+        lateinit var picker: ColorPicker
+        lateinit var match: FeatherSwitch
+        fun use(color: Int) {
+            save(color)
+            match.checked = color == 0
+            if (color == 0) picker.show(auto)
+            picker.animate().alpha(if (color == 0) MATCHED_ALPHA else 1f).setDuration(150).start()
+            refreshPreview()
+        }
+        val matchRow = Components.toggleRow(this, p, 0, "Match wallpaper", chosen == 0) { on -> use(if (on) 0 else picker.color) }
+        match = (matchRow as ViewGroup).let { row -> (0 until row.childCount).map(row::getChildAt).filterIsInstance<FeatherSwitch>().first() }
+        picker = ColorPicker(this, if (chosen != 0) chosen else auto) { color, done ->
+            picker.alpha = 1f
+            if (done) use(color)
+        }.apply { alpha = if (chosen == 0) MATCHED_ALPHA else 1f }
         val column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(0, 0, 0, dp(Ui.SPACE_L))
-            addView(Components.sectionLabel(this@SettingsActivity, p, "Wallpaper colors").apply { setPadding(paddingLeft, 0, paddingRight, paddingBottom) })
-            swatchRows(p, wallpaper, chosen).forEach(::addView)
-            addView(Components.sectionLabel(this@SettingsActivity, p, "Other colors"))
-            swatchRows(p, others, chosen).forEach(::addView)
-            addView(Components.sectionLabel(this@SettingsActivity, p, "Custom color"))
-            addView(Components.hueSlider(this@SettingsActivity, if (chosen != 0) chosen else p.accent) { color ->
-                prefs.accentColor = color
-                overlays.dismiss()
-                build()
-            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(32)).apply {
-                setMargins(dp(Ui.SPACE_XL), dp(Ui.SPACE_XS), dp(Ui.SPACE_XL), 0)
+            addView(matchRow)
+            addView(picker, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                setMargins(dp(Ui.SPACE_L), dp(Ui.SPACE_S), dp(Ui.SPACE_L), 0)
             })
+            val wallColors = Palette.wallpaperColors(this@SettingsActivity)
+            if (wallColors.isNotEmpty()) {
+                addView(Components.sectionLabel(this@SettingsActivity, p, "Wallpaper colors"))
+                addView(LinearLayout(this@SettingsActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    setPadding(dp(Ui.SPACE_L), 0, dp(Ui.SPACE_L), 0)
+                    wallColors.forEachIndexed { i, c ->
+                        addView(View(this@SettingsActivity).apply {
+                            background = android.graphics.drawable.GradientDrawable().apply {
+                                shape = android.graphics.drawable.GradientDrawable.OVAL
+                                setColor(c)
+                                setStroke(dp(1), (p.text and 0xFFFFFF) or 0x26000000)
+                            }
+                            foreground = Ui.pressable(this@SettingsActivity, Ui.RADIUS_PILL)
+                            isFocusable = true
+                            contentDescription = "Wallpaper color ${i + 1}"
+                            setOnClickListener {
+                                picker.show(c)
+                                use(c)
+                            }
+                        }, LinearLayout.LayoutParams(dp(SWATCH), dp(SWATCH)).apply { marginEnd = dp(Ui.SPACE_M) })
+                    }
+                })
+            }
         }
         val scroll = ScrollView(this).apply {
             isVerticalScrollBarEnabled = false
             addView(column)
         }
-        overlays.showSheet("Accent color", scroll, scrollable = scroll)
-        column.post { column.findFocus() ?: column.findViewWithTag<View>(SELECTED)?.requestFocus() }
+        overlays.showSheet(title, scroll, scrollable = scroll, onClosed = { build() })
     }
 
-    /** [swatches] in rows of five, the same width on every row so the rows line up. */
-    private fun swatchRows(p: Palette, swatches: List<Triple<Int, String, Palette>>, chosen: Int): List<View> =
-        swatches.chunked(SWATCHES_PER_ROW).map { row ->
-            LinearLayout(this).apply {
+    /** Transparency: a slider, with the percent next to its name. The preview follows when it's let go. */
+    private fun transparencyRow(p: Palette): View {
+        val percent = TextView(this).apply {
+            style(TextStyle.Secondary, p.textSecondary)
+            text = "${prefs.transparency}%"
+        }
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(Ui.SPACE_L), dp(Ui.SPACE_M), dp(Ui.SPACE_L), dp(Ui.SPACE_S))
+            addView(LinearLayout(this@SettingsActivity).apply {
                 orientation = LinearLayout.HORIZONTAL
-                setPadding(dp(Ui.SPACE_L), 0, dp(Ui.SPACE_L), 0)
-                repeat(SWATCHES_PER_ROW) { i ->
-                    val cell = FrameLayout(this@SettingsActivity)
-                    row.getOrNull(i)?.let { (color, description, look) ->
-                        cell.addView(swatchView(p, look, color == chosen, description, follows = color == 0) {
-                            prefs.accentColor = color
-                            overlays.dismiss()
-                            build()
-                        }, FrameLayout.LayoutParams(dp(SWATCH), dp(SWATCH), Gravity.CENTER))
-                    }
-                    addView(cell, LinearLayout.LayoutParams(0, dp(SWATCH + Ui.SPACE_M), 1f))
+                addView(TextView(this@SettingsActivity).apply {
+                    style(TextStyle.Body, p.text)
+                    text = "Transparency"
+                }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                addView(percent)
+            })
+            addView(Slider(this@SettingsActivity, p, prefs.transparency, Palette.MAX_TRANSPARENCY, step = 5) { value, done ->
+                percent.text = "$value%"
+                if (done) {
+                    prefs.transparency = value
+                    refreshPreview()
                 }
-            }
-        }
-
-    /**
-     * One color: the accent on top, the lighter fill below, and a ring when it's the one in use.
-     * The one that [follows] the wallpaper has the wallpaper icon on the line between the two
-     * halves, each half of the icon in the other half's color.
-     */
-    private fun swatchView(p: Palette, look: Palette, selected: Boolean, description: String, follows: Boolean, onPick: () -> Unit): View =
-        object : View(this) {
-            private val icon = if (!follows) null else getDrawable(R.drawable.ic_wallpaper)?.mutate()
-            private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
-            private val ring = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-                style = android.graphics.Paint.Style.STROKE
-                strokeWidth = dp(2).toFloat()
-                color = p.text
-            }
-            private val oval = android.graphics.RectF()
-
-            override fun onDraw(canvas: android.graphics.Canvas) {
-                val inset = dp(if (selected) 6 else 3).toFloat()
-                oval.set(inset, inset, width - inset, height - inset)
-                paint.color = look.accent
-                canvas.drawArc(oval, 180f, 180f, true, paint)
-                paint.color = look.accentSurface
-                canvas.drawArc(oval, 0f, 180f, true, paint)
-                if (selected) canvas.drawCircle(width / 2f, height / 2f, width / 2f - dp(1), ring)
-                icon?.let {
-                    val half = dp(10)
-                    val cx = width / 2
-                    val cy = height / 2
-                    it.setBounds(cx - half, cy - half, cx + half, cy + half)
-                    for (top in listOf(true, false)) {
-                        canvas.save()
-                        if (top) canvas.clipRect(0, 0, width, cy) else canvas.clipRect(0, cy, width, height)
-                        it.setTint(if (top) look.accentSurface else look.accent)
-                        it.draw(canvas)
-                        canvas.restore()
-                    }
-                }
-            }
-        }.apply {
-            foreground = Ui.pressable(this@SettingsActivity, Ui.RADIUS_PILL)
-            isFocusable = true
-            isSelected = selected
-            if (selected) tag = SELECTED
-            contentDescription = description
-            setOnClickListener { onPick() }
-        }
-
-    /** A color from the [ACCENT_PRESETS] hue, made the way the custom color slider makes its colors. */
-    private fun presetColor(hue: Float) = android.graphics.Color.HSVToColor(floatArrayOf(hue, 0.6f, 0.9f))
-
-    /** The accent color's name for its row in Appearance. */
-    private fun accentName(): String {
-        val c = prefs.accentColor
-        return when {
-            c == 0 -> "Match wallpaper"
-            c in Palette.wallpaperColors(this) -> "Wallpaper color"
-            else -> ACCENT_PRESETS.firstOrNull { presetColor(it.second) == c }?.first ?: "Custom"
+            }.apply { contentDescription = "Transparency" })
         }
     }
+
+    /** A color setting's value in Appearance. */
+    private fun colorName(c: Int) = if (c == 0) "Match wallpaper" else "Custom"
 
     private fun appList(p: Palette) {
         content.addView(spacer())
@@ -842,7 +862,7 @@ class SettingsActivity : Activity() {
     private fun system(p: Palette) {
         content.addView(spacer())
         content.addView(Components.group(this, p, listOf(
-            Components.row(this, p, SettingsIndex.iconOf(Page.MAIN, "backup"), "Backup and restore", chevron = true, inset = Ui.SPACE_L) { backupSheet() },
+            Components.row(this, p, SettingsIndex.iconOf(Page.MAIN, "backup"), "Backup and restore", chevron = true, inset = Ui.SPACE_L, iconColor = SettingsIndex.colorOf(p, Page.MAIN, "backup")) { backupSheet() },
             Updates.get(this).available.let { release ->
                 Components.row(this, p, SettingsIndex.iconOf(Page.MAIN, "updates"), "Updates",
                     // Where updates stand; the version itself is under the logo at the bottom.
@@ -851,24 +871,24 @@ class SettingsActivity : Activity() {
                         Updates.get(this).lastChecked > 0 -> "Up to date"
                         else -> null
                     },
-                    chevron = true, inset = Ui.SPACE_L, trailing = release?.let { Components.dot(this, p.accent) }) { updatesSheet() }
+                    chevron = true, inset = Ui.SPACE_L, iconColor = SettingsIndex.colorOf(p, Page.MAIN, "updates"), trailing = release?.let { Components.dot(this, p.accent) }) { updatesSheet() }
             },
             Components.row(this, p, SettingsIndex.iconOf(Page.PERMISSIONS), "Permissions", subtitle = Setup.summary(this),
-                chevron = true, inset = Ui.SPACE_L) { open(Page.PERMISSIONS) },
-            Components.row(this, p, SettingsIndex.iconOf(Page.MAIN, "phone_settings"), "Phone settings", chevron = true, inset = Ui.SPACE_L) {
+                chevron = true, inset = Ui.SPACE_L, iconColor = SettingsIndex.colorOf(p, Page.PERMISSIONS)) { open(Page.PERMISSIONS) },
+            Components.row(this, p, SettingsIndex.iconOf(Page.MAIN, "phone_settings"), "Phone settings", chevron = true, inset = Ui.SPACE_L, iconColor = SettingsIndex.colorOf(p, Page.MAIN, "phone_settings")) {
                 startSafely(Intent(Settings.ACTION_SETTINGS))
             },
         )))
         content.addView(spacer())
         content.addView(Components.group(this, p, listOf(
-            Components.row(this, p, SettingsIndex.iconOf(Page.MAIN, "setup"), "Run setup again", chevron = true, inset = Ui.SPACE_L) {
+            Components.row(this, p, SettingsIndex.iconOf(Page.MAIN, "setup"), "Run setup again", chevron = true, inset = Ui.SPACE_L, iconColor = SettingsIndex.colorOf(p, Page.MAIN, "setup")) {
                 OnboardingActivity.start(this)
             },
-            Components.row(this, p, SettingsIndex.iconOf(Page.FEEDBACK), "Send feedback", chevron = true, inset = Ui.SPACE_L) {
+            Components.row(this, p, SettingsIndex.iconOf(Page.FEEDBACK), "Send feedback", chevron = true, inset = Ui.SPACE_L, iconColor = SettingsIndex.colorOf(p, Page.FEEDBACK)) {
                 feedbackFocus = true
                 open(Page.FEEDBACK)
             },
-            Components.row(this, p, SettingsIndex.iconOf(Page.SHARE), "Share Feather", chevron = true, inset = Ui.SPACE_L) {
+            Components.row(this, p, SettingsIndex.iconOf(Page.SHARE), "Share Feather", chevron = true, inset = Ui.SPACE_L, iconColor = SettingsIndex.colorOf(p, Page.SHARE)) {
                 open(Page.SHARE)
             },
         )))
@@ -1202,15 +1222,13 @@ class SettingsActivity : Activity() {
 
     companion object {
         /** The other accent colors: names and hues, around the color wheel. */
-        private val ACCENT_PRESETS = listOf("Red" to 355f, "Orange" to 22f, "Yellow" to 45f, "Lime" to 95f, "Green" to 140f,
-            "Teal" to 180f, "Blue" to 212f, "Indigo" to 240f, "Purple" to 275f, "Pink" to 330f)
-        private const val SWATCHES_PER_ROW = 5
+        /** The color picker while Match wallpaper is on: faded, showing the wallpaper's color. */
+        private const val MATCHED_ALPHA = 0.4f
+        private const val OPAQUE = 0xFF000000.toInt()
         /** A swatch's size, in dp. */
         private const val SWATCH = 48
         /** The drawings in choice sheets: Theme, App list style. */
         private const val PICTURE = 72
-        /** Marks the swatch in use, so the keypad starts on it. */
-        private const val SELECTED = "selected"
         private const val REQUEST_CONTACT = 31
         private const val REQUEST_BACKUP = 32
         private const val REQUEST_RESTORE = 33

@@ -398,7 +398,7 @@ class HomeScreen(
             setOnLongClickListener { onItemLongPress(item, it); true }
         }
         HomeItem.Type.FOLDER -> AppIconView(activity, item).apply {
-            setOnClickListener { openFolder(item) }
+            setOnClickListener { v -> openFolder(item, (v as AppIconView).iconView) }
             setOnLongClickListener { onItemLongPress(item, it); true }
         }
         // Feather's widgets on cards; the clock and At a glance below.
@@ -516,7 +516,7 @@ class HomeScreen(
         sizeDock()
         // Like Smart Launcher: on the wallpaper the dock is the app list's deep tone; the lighter
         // tone is for bars that sit on that deep background (the app list's tab bar).
-        dock.background = Ui.rounded(activity, p.dock, Ui.RADIUS_BAR, p.hairline)
+        dock.background = Ui.rounded(activity, p.dock, Workspace.dockRadius(prefs.showLabels), p.hairline)
         // Feather's widgets take the wallpaper's colors too, so they're made again in the new ones.
         WidgetStyle.palette = palette
         WidgetStyle.context = activity.applicationContext
@@ -677,16 +677,22 @@ class HomeScreen(
         // Held with the keypad: its menu, where Move and Resize work with the arrows.
         if (!view.isInTouchMode) return showItemMenu(item, view)
         drag.arm(DragSource(item, null, view))
-        // Widgets go straight to resizing (with their actions next to the frame); apps get their menu.
-        if (item.isWidget) startResize(item) else showItemMenu(item, view)
+        // It lifts. Held still a moment longer, or let go, an app or folder opens its menu and a
+        // widget its resizing (with its actions next to the frame); moved first, it's dragged.
+        pickUp.hold(view, menuShowsIt = !item.isWidget) { if (item.isWidget) startResize(item) else showItemMenu(item, view, lifted = true) }
     }
+
+    /** The one hold on the home screen: lifted, then its menu or a drag ([PickUp]). */
+    private val pickUp = PickUp(root)
 
     /**
      * Opens the item's menu (also used by the keypad Menu key). Move, which moves it with the
      * arrow keys, is only there when it's opened from the keypad: a finger drags instead.
      */
-    fun showItemMenu(item: HomeItem, view: View) {
+    fun showItemMenu(item: HomeItem, view: View, lifted: Boolean = false) {
         val anchor = rectInRoot(view)
+        // Held up with a finger, it stays lifted above the menu's dim.
+        val held = if (lifted) PickUp.lifted(view) else null
         val move = MenuItem("Move", R.drawable.ic_move) { startKeyMove(item) }.takeIf { !view.isInTouchMode }
         when (item.type) {
             HomeItem.Type.APP -> {
@@ -702,14 +708,14 @@ class HomeScreen(
                             MenuItem("Remove", R.drawable.ic_close, danger = true) { remove(item) },
                         ),
                     ),
-                    anchor, repo.icon(entry),
+                    anchor, repo.icon(entry), lifted = held,
                 ) { host.showAppInfo(entry) }
             }
             HomeItem.Type.FOLDER -> overlays.showMenu(item.label ?: FOLDER_NAME, listOfNotNull(
                 move,
                 MenuItem("Rename", R.drawable.ic_edit) { rename(item, FOLDER_NAME) },
                 MenuItem("Remove", R.drawable.ic_close, danger = true) { remove(item) },
-            ), anchor, folderIcon(item))
+            ), anchor, folderIcon(item), lifted = held)
             HomeItem.Type.CLOCK -> overlays.showMenu(clockName(item), listOfNotNull(
                 widgetSettings(item),
                 move,
@@ -871,39 +877,68 @@ class HomeScreen(
         }
     }
 
-    private fun openFolder(item: HomeItem) {
+    /**
+     * The folder open over the home screen, as on iPhone: a square card that grows out of the
+     * folder's icon ([icon]) and goes back into it, its name above it at the top left. While it's
+     * open the folder stays where it is, empty, so its apps aren't in two places.
+     */
+    private fun openFolder(item: HomeItem, icon: ImageView) {
         val p = palette()
         val apps = item.apps.mapNotNull(repo::find)
+        val fill = if (item.inDock) p.folderPanel else p.folderFill
+        val side = activity.resources.displayMetrics.widthPixels - 2 * dp(FOLDER_MARGIN)
         val card = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
-            // Same color family as the folder's icon: it belongs to the home screen, not the theme.
-            // Same family as the dock and app list: the wallpaper's color with the light hairline.
-            background = Ui.rounded(activity, p.glass, Ui.RADIUS_BAR, p.hairline)
-            setPadding(dp(Ui.SPACE_S), dp(Ui.SPACE_S), dp(Ui.SPACE_S), dp(Ui.SPACE_M))
+            // The folder's own color. Its corners follow the icon shape, kept to what suits a
+            // card this big (the shape itself, this size, would be a blob or a circle).
+            background = Ui.rounded(activity, fill, kotlin.math.round(prefs.iconShape.corner * FOLDER_CORNER_BASE).toInt().coerceAtMost(FOLDER_MAX_CORNER))
+            val pad = dp(Ui.SPACE_L)
+            setPadding(pad, pad, pad, pad)
         }
-        // The name, like a category page's title; tap to rename.
-        card.addView(TextView(activity).apply {
-            text = item.label ?: FOLDER_NAME
-            style(TextStyle.Title, p.onWall)
-            setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 24f)
-            setPadding(dp(Ui.SPACE_S), dp(Ui.SPACE_S), dp(Ui.SPACE_S), dp(Ui.SPACE_S))
-            background = Ui.pressable(activity, Ui.RADIUS_M)
-            isFocusable = true
-            setOnClickListener { rename(item, FOLDER_NAME) }
-        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            setMargins(dp(Ui.SPACE_S), 0, 0, dp(Ui.SPACE_XS))
-        })
+        // The apps in a grid from the top left, as on iPhone.
+        val column = (side - 2 * dp(Ui.SPACE_L)) / FOLDER_COLS
         apps.chunked(FOLDER_COLS).forEach { rowApps ->
             val row = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
-            for (i in 0 until FOLDER_COLS) {
-                val entry = rowApps.getOrNull(i)
-                // Space, not View: an empty View stretches to the whole height available.
-                row.addView(if (entry == null) android.widget.Space(activity) else folderTile(item, entry, p),
-                    LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            }
+            rowApps.forEach { entry -> row.addView(folderTile(item, entry, p), LinearLayout.LayoutParams(column, ViewGroup.LayoutParams.WRAP_CONTENT)) }
             card.addView(row)
         }
-        overlays.showPanel(card, p.searchScrim)
+        val stack = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            // Growing out of the folder, the card starts outside this column; it's drawn whole.
+            clipChildren = false
+            // The name above the card at its top left, on the dimmed home screen; tap to rename.
+            addView(TextView(activity).apply {
+                text = item.label ?: FOLDER_NAME
+                style(TextStyle.Title, WidgetStyle.WHITE)
+                setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 28f)
+                setPadding(dp(Ui.SPACE_XS), dp(Ui.SPACE_XS), dp(Ui.SPACE_XS), dp(Ui.SPACE_XS))
+                background = Ui.pressable(activity, Ui.RADIUS_M)
+                isFocusable = true
+                setOnClickListener { rename(item, FOLDER_NAME) }
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(Ui.SPACE_M)
+            })
+            addView(card, LinearLayout.LayoutParams(side, side))
+            // As much room under the card as its name takes above it, so the card itself is in the
+            // middle of the screen, with its name hanging above.
+            val name = getChildAt(0)
+            name.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
+            addView(android.widget.Space(activity), LinearLayout.LayoutParams(1, name.measuredHeight + dp(Ui.SPACE_M)))
+        }
+        val panel = FrameLayout(activity).apply {
+            clipChildren = false
+            addView(stack, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+        }
+        icon.setImageBitmap(drawFolderIcon(emptyList(), fill))
+        // Out of the folder as drawn, inside the room around it for the press highlight.
+        val from = rectInRoot(icon).apply { inset(icon.paddingLeft, icon.paddingTop) }
+        overlays.showPanel(panel, p.searchScrim, from = from, fromCorner = prefs.iconShape.corner * from.width(), grow = card) {
+            icon.setImageBitmap(folderIcon(item))
+        }
+        // The panel covers the whole screen: a tap anywhere off the card closes the folder; on the
+        // card, between its apps, does nothing.
+        panel.setOnClickListener { overlays.dismiss() }
+        card.isClickable = true
     }
 
     private fun folderTile(folder: HomeItem, entry: AppEntry, p: Palette): View {
@@ -1250,17 +1285,22 @@ class HomeScreen(
             val src = source ?: return false
             when (ev.actionMasked) {
                 MotionEvent.ACTION_MOVE -> {
-                    if (!active && hypot(ev.x - downX, ev.y - downY) > slop) start(src, ev)
+                    if (!active && hypot(ev.x - downX, ev.y - downY) > slop) {
+                        // Its picture takes over, lifted as it's held.
+                        pickUp.cancel()
+                        start(src, ev)
+                    }
                     if (active) move(ev.x, ev.y)
                 }
                 MotionEvent.ACTION_UP -> {
                     val wasActive = active
-                    if (active) drop()
+                    if (active) drop() else pickUp.letGo()
                     source = null
                     return wasActive
                 }
                 MotionEvent.ACTION_CANCEL -> {
                     if (active) cancel()
+                    pickUp.cancel(animate = true)
                     source = null
                 }
             }
@@ -1304,13 +1344,11 @@ class HomeScreen(
             val fromPress = src.item != null || src.folder != null || src.kind != null || src.other != null
             grabX = (if (fromPress) downX else ev.x) - origin.left
             grabY = (if (fromPress) downY else ev.y) - origin.top
-            dragView = ImageView(activity).apply {
-                setImageBitmap(bitmap)
-                elevation = dp(12).toFloat()
+            val scale = PickUp.scale(activity, origin.width(), origin.height())
+            // Lifted from the first frame, as it was held (and as its menu showed it, if that opened).
+            dragView = PickUp.floating(root, bitmap, origin, scale).apply {
                 x = ev.x - grabX
                 y = ev.y - grabY
-                root.addView(this, FrameLayout.LayoutParams(origin.width(), origin.height()))
-                animate().scaleX(1.08f).scaleY(1.08f).alpha(0.95f).setDuration(150).start()
             }
             showEdgeZones(fromDrawer = src.entry != null && src.folder == null)
         }
@@ -1338,6 +1376,8 @@ class HomeScreen(
                 clearReorder(commit = false)
                 setFolderTarget(null)
                 setTarget(null)
+                // Off the dock to an edge: the room it opened closes up.
+                leaveDock()
                 return
             }
 
@@ -1368,7 +1408,7 @@ class HomeScreen(
             val cells = containerFor(page)
             val origin = rectInRoot(cells)
             val centerX = view.x + view.width / 2f - origin.left - cells.originX
-            // The picture sits above its name: its cells are centred half the name lower.
+            // The picture sits above its name: its cells are centered half the name lower.
             val centerY = view.y + view.height / 2f + cells.iconOffset - origin.top - cells.originY
             val cx = ((centerX - w * cells.cellWidth / 2) / cells.cellWidth).roundToInt()
             val cy = ((centerY - h * cells.cellHeight / 2) / cells.cellHeight).roundToInt()
@@ -1819,6 +1859,7 @@ class HomeScreen(
             if (intoFolder != null) return dropIntoFolder(src, intoFolder)
             if (t == null) {
                 clearReorder(commit = false)
+                closeDock()
                 // No room here: put it back where it was.
                 if (src.item != null) goBack(src.item) else fadeOut()
                 return
@@ -1880,12 +1921,16 @@ class HomeScreen(
             hideEdgeZones()
             clearReorder(commit = false)
             setTarget(null)
-            // Back into the dock: its place opens up again.
-            if (dockArranged) {
-                dockGap = null
-                arrangeDock(null, null)
-            }
+            closeDock()
             source?.item?.let { goBack(it) } ?: fadeOut()
+        }
+
+        /** Put back where it was: the dock as it was too, with any room it opened closed and the app's place back. */
+        private fun closeDock() {
+            stopDockWait()
+            if (!dockArranged) return
+            dockGap = null
+            arrangeDock(null, null)
         }
 
         /** How many apps are in the dock, besides the one being dragged. */
@@ -2483,7 +2528,12 @@ class HomeScreen(
         /** How close to a side edge (dp) the finger counts as over that side's sliver. */
         private const val EDGE_HIT = 28
         const val FOLDER_NAME = "Folder"
-        private const val FOLDER_COLS = 4
+        /** An open folder's apps across, as on iPhone, and the room beside its square card (dp). */
+        private const val FOLDER_COLS = 3
+        private const val FOLDER_MARGIN = 44
+        /** An open folder's corners (dp): the icon shape's share of this, at most [FOLDER_MAX_CORNER]. */
+        private const val FOLDER_CORNER_BASE = 120
+        private const val FOLDER_MAX_CORNER = 40
         private const val TOOLBAR_PADDING = 6
         /** How long a dragged app hovers over a spot before icons there make room. */
         private const val REORDER_DELAY = 180L

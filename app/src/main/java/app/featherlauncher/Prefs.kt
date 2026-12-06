@@ -20,6 +20,16 @@ class Prefs(context: Context) {
         get() = sp.getInt("accent_color", 0)
         set(value) = sp.edit().putInt("accent_color", value).apply()
 
+    /** A chosen home tone for the dock, widgets, app list and search; 0 means follow the wallpaper. */
+    var homeColor: Int
+        get() = sp.getInt("home_color", 0)
+        set(value) = sp.edit().putInt("home_color", value).apply()
+
+    /** How transparent the home screen's colors are, 0 to 100. */
+    var transparency: Int
+        get() = sp.getInt("transparency", Palette.DEFAULT_TRANSPARENCY)
+        set(value) = sp.edit().putInt("transparency", value).apply()
+
     var themeMode: ThemeMode
         get() = runCatching { ThemeMode.valueOf(sp.getString("theme_mode", null)!!) }.getOrDefault(ThemeMode.SYSTEM)
         set(value) = sp.edit().putString("theme_mode", value.name).apply()
@@ -89,11 +99,6 @@ class Prefs(context: Context) {
     var showDock: Boolean
         get() = sp.getBoolean("show_dock", true)
         set(value) = sp.edit().putBoolean("show_dock", value).apply()
-
-    /** Share Feather in the home screen menu; power users can take it out. */
-    var shareInMenu: Boolean
-        get() = sp.getBoolean("share_in_menu", true)
-        set(value) = sp.edit().putBoolean("share_in_menu", value).apply()
 
     /** A red badge on apps with notifications (needs notification access). */
     var notificationBadges: Boolean

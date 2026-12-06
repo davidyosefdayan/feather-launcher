@@ -392,6 +392,15 @@ class Workspace(context: Context) {
         fun dockHeight() = grid.dockHeight
 
         /**
+         * The dock's corners (dp): the icons' corners plus the room around them, so the dock's
+         * curves run parallel to its icons' in every icon shape (a pill around round icons).
+         */
+        fun dockRadius(names: Boolean): Int {
+            val icon = icon(names)
+            return AppIconView.corner(icon) + (dockHeight() - icon) / 2
+        }
+
+        /**
          * Works out the grid for this screen, the size setting and the dock. Returns true when
          * it's not the one in use before.
          */

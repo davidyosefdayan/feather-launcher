@@ -90,20 +90,26 @@ class DrawerAdapter(
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(Ui.SPACE_L), dp(Ui.SPACE_L), dp(Ui.SPACE_S), dp(Ui.SPACE_XS))
+                // The same height with or without "Show more", so a section's title doesn't jump
+                // down when its button appears as you type.
                 addView(TextView(context).apply {
                     text = row.text
                     style(TextStyle.Section, p.onWallSecondary)
-                }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                    gravity = Gravity.CENTER_VERTICAL
+                }, LinearLayout.LayoutParams(0, dp(TITLE_HEIGHT), 1f))
                 if (row.action != null) {
                     addView(TextView(context).apply {
                         text = row.action
                         style(TextStyle.Label, p.onWall)
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-                        setPadding(dp(Ui.SPACE_M), dp(6), dp(Ui.SPACE_M), dp(6))
+                        gravity = Gravity.CENTER
+                        // A little extra at the end: at some screen densities the text draws a
+                        // little wider than it measures, and its last letter was cut off.
+                        setPadding(dp(Ui.SPACE_M), 0, dp(Ui.SPACE_M + 4), 0)
                         background = Ui.pressable(context, Ui.RADIUS_PILL, focusColor = p.onWall)
                         isFocusable = true
                         setOnClickListener { row.onAction?.invoke() }
-                    })
+                    }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(TITLE_HEIGHT)))
                 }
             }
             is Row.Person -> person(row.contact, p)
@@ -115,7 +121,7 @@ class DrawerAdapter(
                     text = row.text
                     style(TextStyle.Secondary, p.onWallSecondary)
                 }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-                addView(Components.pillButton(context, row.action, p.accent, p.onAccent) { row.onAction() },
+                addView(Components.pillButton(context, row.action, p.homeAccent, p.onHomeAccent) { row.onAction() },
                     LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(38)))
             }
             // App rows are used again as the list scrolls and changes, with new apps in them; only
@@ -159,8 +165,9 @@ class DrawerAdapter(
         // The notification badge hangs off the icon's corner.
         clipChildren = false
         clipToPadding = false
-        foreground = Ui.pressable(context, Ui.RADIUS_L, focusColor = p.onWall)
-        addView(ImageView(context), LinearLayout.LayoutParams(dp(54), dp(54)))
+        // Pressed, its icon darkens, as on the home screen; the keypad highlight rings the whole tile.
+        foreground = Ui.focusRing(context, Ui.RADIUS_L, p.onWall)
+        addView(AppIcon(context).apply { isDuplicateParentStateEnabled = true }, LinearLayout.LayoutParams(dp(54), dp(54)))
         addView(TextView(context).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             setTextColor(p.onWall)
@@ -292,7 +299,8 @@ class DrawerAdapter(
             ImageView(context).apply {
                 photo(this, contact.photo)
                 scaleType = ImageView.ScaleType.CENTER_CROP
-                background = Ui.rounded(context, p.folderFill, Ui.RADIUS_M)
+                // Round, as people are in Contacts and on every phone, so they stand apart from apps.
+                background = Ui.rounded(context, p.folderFill, Ui.RADIUS_PILL)
                 clipToOutline = true
             }
         } else {
@@ -300,7 +308,7 @@ class DrawerAdapter(
                 text = contact.name.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "#"
                 gravity = Gravity.CENTER
                 style(TextStyle.Title, p.onWall)
-                background = Ui.rounded(context, 0x1FFFFFFF, Ui.RADIUS_M)
+                background = Ui.rounded(context, (p.onWall and 0xFFFFFF) or 0x1F000000, Ui.RADIUS_PILL)
             }
         }
         return LinearLayout(context).apply {
@@ -382,6 +390,9 @@ class DrawerAdapter(
     private fun dp(value: Int) = Ui.dp(context, value)
 
     companion object {
+        /** A section title's row, with or without its button (dp). */
+        private const val TITLE_HEIGHT = 32
+
         const val COLS = 4
         /** Contacts' pictures kept in memory (small thumbnails). */
         private const val PHOTOS = 60
