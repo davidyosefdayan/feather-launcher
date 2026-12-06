@@ -677,44 +677,22 @@ class HomeScreen(
         // Held with the keypad: its menu, where Move and Resize work with the arrows.
         if (!view.isInTouchMode) return showItemMenu(item, view)
         drag.arm(DragSource(item, null, view))
-        // Widgets go straight to resizing (with their actions next to the frame).
-        if (item.isWidget) return startResize(item)
-        // Apps and folders lift, as on iPhone. Their menu comes if the finger stays still a moment
-        // longer, or lets go; moving first drags them without it.
-        lift(view, true)
-        val menu = Runnable {
-            pendingMenu = null
-            lift(view, false)
-            showItemMenu(item, view)
-        }
-        pendingMenu = menu
-        root.postDelayed(menu, MENU_AFTER_LIFT_MS)
+        // It lifts. Held still a moment longer, or let go, an app or folder opens its menu and a
+        // widget its resizing (with its actions next to the frame); moved first, it's dragged.
+        pickUp.hold(view) { if (item.isWidget) startResize(item) else showItemMenu(item, view, lifted = true) }
     }
 
-    /** The menu waiting to open after a lift, until the finger moves (a drag) or lets go. */
-    private var pendingMenu: Runnable? = null
-
-    /** Called when a lifted item is let go of without moving: its menu now. Or when it's dragged: none. */
-    private fun settlePendingMenu(open: Boolean) {
-        val menu = pendingMenu ?: return
-        root.removeCallbacks(menu)
-        pendingMenu = null
-        if (open) menu.run()
-    }
-
-    /** An icon held up (a little bigger) or put back. */
-    private fun lift(view: View, up: Boolean) {
-        val target = (view as? AppIconView)?.iconView ?: return
-        val scale = if (up) LIFT_SCALE else 1f
-        target.animate().scaleX(scale).scaleY(scale).setDuration(if (up) 140 else 120).start()
-    }
+    /** The one hold on the home screen: lifted, then its menu or a drag ([PickUp]). */
+    private val pickUp = PickUp(root)
 
     /**
      * Opens the item's menu (also used by the keypad Menu key). Move, which moves it with the
      * arrow keys, is only there when it's opened from the keypad: a finger drags instead.
      */
-    fun showItemMenu(item: HomeItem, view: View) {
+    fun showItemMenu(item: HomeItem, view: View, lifted: Boolean = false) {
         val anchor = rectInRoot(view)
+        // Held up with a finger, it stays lifted above the menu's dim.
+        val held = if (lifted) PickUp.lifted(view) else null
         val move = MenuItem("Move", R.drawable.ic_move) { startKeyMove(item) }.takeIf { !view.isInTouchMode }
         when (item.type) {
             HomeItem.Type.APP -> {
@@ -730,14 +708,14 @@ class HomeScreen(
                             MenuItem("Remove", R.drawable.ic_close, danger = true) { remove(item) },
                         ),
                     ),
-                    anchor, repo.icon(entry),
+                    anchor, repo.icon(entry), lifted = held,
                 ) { host.showAppInfo(entry) }
             }
             HomeItem.Type.FOLDER -> overlays.showMenu(item.label ?: FOLDER_NAME, listOfNotNull(
                 move,
                 MenuItem("Rename", R.drawable.ic_edit) { rename(item, FOLDER_NAME) },
                 MenuItem("Remove", R.drawable.ic_close, danger = true) { remove(item) },
-            ), anchor, folderIcon(item))
+            ), anchor, folderIcon(item), lifted = held)
             HomeItem.Type.CLOCK -> overlays.showMenu(clockName(item), listOfNotNull(
                 widgetSettings(item),
                 move,
@@ -1184,6 +1162,8 @@ class HomeScreen(
         private var lastX = 0f
         private var lastY = 0f
         private val slop = ViewConfiguration.get(activity).scaledTouchSlop * 1.5f
+        /** The drag began from a hold that lifted it ([PickUp]). */
+        private var lifting = false
 
         val isArmed get() = source != null
 
@@ -1308,22 +1288,22 @@ class HomeScreen(
             when (ev.actionMasked) {
                 MotionEvent.ACTION_MOVE -> {
                     if (!active && hypot(ev.x - downX, ev.y - downY) > slop) {
-                        settlePendingMenu(open = false)
-                        src.item?.let { _ -> lift(src.view, false) }
+                        // Its picture takes over, lifted as it's held.
+                        lifting = pickUp.isHolding
+                        pickUp.cancel()
                         start(src, ev)
                     }
                     if (active) move(ev.x, ev.y)
                 }
                 MotionEvent.ACTION_UP -> {
                     val wasActive = active
-                    if (active) drop() else settlePendingMenu(open = true)
+                    if (active) drop() else pickUp.letGo()
                     source = null
                     return wasActive
                 }
                 MotionEvent.ACTION_CANCEL -> {
                     if (active) cancel()
-                    settlePendingMenu(open = false)
-                    lift(src.view, false)
+                    pickUp.cancel(animate = true)
                     source = null
                 }
             }
@@ -1367,14 +1347,14 @@ class HomeScreen(
             val fromPress = src.item != null || src.folder != null || src.kind != null || src.other != null
             grabX = (if (fromPress) downX else ev.x) - origin.left
             grabY = (if (fromPress) downY else ev.y) - origin.top
-            dragView = ImageView(activity).apply {
-                setImageBitmap(bitmap)
-                elevation = dp(12).toFloat()
+            // Lifted as it was held (or lifting now, for one that wasn't).
+            val scale = PickUp.scale(activity, origin.width(), origin.height())
+            dragView = PickUp.floating(root, bitmap, origin, if (lifting || src.item == null) scale else 1f).apply {
                 x = ev.x - grabX
                 y = ev.y - grabY
-                root.addView(this, FrameLayout.LayoutParams(origin.width(), origin.height()))
-                animate().scaleX(1.08f).scaleY(1.08f).alpha(0.95f).setDuration(150).start()
+                animate().scaleX(scale).scaleY(scale).setDuration(150).start()
             }
+            lifting = false
             showEdgeZones(fromDrawer = src.entry != null && src.folder == null)
         }
 
@@ -2548,9 +2528,6 @@ class HomeScreen(
         const val FOLDER_NAME = "Folder"
         /** An open folder's apps across, as on iPhone, and the room beside its square card (dp). */
         private const val FOLDER_COLS = 3
-        /** A held icon's size while it's lifted, and how long it's held still before its menu opens (ms). */
-        private const val LIFT_SCALE = 1.12f
-        private const val MENU_AFTER_LIFT_MS = 350L
         private const val FOLDER_MARGIN = 44
         /** An open folder's corners (dp): the icon shape's share of this, at most [FOLDER_MAX_CORNER]. */
         private const val FOLDER_CORNER_BASE = 120

@@ -524,8 +524,10 @@ class HomeActivity : Activity(), HomeScreen.Host {
             onClick = { entry, view -> choose(entry, view) },
             onLongClick = { entry, view ->
                 // Only a finger's hold can turn into a drag; held with the keypad, the next touch would pick it up.
-                if (view.isInTouchMode) appDrag.arm(entry, view)
-                appMenu(entry, view)
+                if (view.isInTouchMode) {
+                    appDrag.arm(entry, view)
+                    pickUp.hold(view) { appMenu(entry, view, lifted = true) }
+                } else appMenu(entry, view)
             },
         )
         adapter.palette = palette
@@ -1177,8 +1179,10 @@ class HomeActivity : Activity(), HomeScreen.Host {
                 }
                 setOnLongClickListener {
                     it.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                    if (it.isInTouchMode) tabDrag.arm(c.id, it)
-                    categoryMenu(c, it)
+                    if (it.isInTouchMode) {
+                        tabDrag.arm(c.id, it)
+                        pickUp.hold(it, shown = it) { categoryMenu(c, it, lifted = true) }
+                    } else categoryMenu(c, it)
                     true
                 }
             }, if (fits) LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
@@ -1216,6 +1220,7 @@ class HomeActivity : Activity(), HomeScreen.Host {
                 MotionEvent.ACTION_MOVE -> {
                     if (!active && kotlin.math.abs(ev.rawX - downX) > slop) {
                         active = true
+                        pickUp.cancel()
                         overlays.dismiss()
                         cancelViewTouches()
                     }
@@ -1223,6 +1228,9 @@ class HomeActivity : Activity(), HomeScreen.Host {
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     val wasActive = active
+                    if (!active) {
+                        if (ev.actionMasked == MotionEvent.ACTION_UP) pickUp.letGo() else pickUp.cancel(animate = true)
+                    }
                     armed = false
                     active = false
                     if (wasActive) {
@@ -1252,11 +1260,16 @@ class HomeActivity : Activity(), HomeScreen.Host {
             // Offset from where the tab sits in the bar (worked out from its slot, since the
             // bar may not have laid out again yet after a reorder).
             view.translationX = x - grab - (bar.left + tabWidth * (to + 0.5f))
-            view.scaleX = 1.15f
-            view.scaleY = 1.15f
+            // Lifted, as everything picked up is.
+            val lift = PickUp.scale(view)
+            view.scaleX = lift
+            view.scaleY = lift
         }
     }
     private var lastTouchX = 0f
+
+    /** The one hold in the app list: an app or a tab lifts, then its menu or a drag ([PickUp]). */
+    private val pickUp by lazy { PickUp(findViewById(R.id.root)) }
 
     /**
      * Dragging an app in the app list. After a long press, moving the finger closes the menu and
@@ -1272,6 +1285,9 @@ class HomeActivity : Activity(), HomeScreen.Host {
         private var downX = 0f
         private var downY = 0f
         private var floating: ImageView? = null
+        /** Where the finger holds the floating icon, from its corner. */
+        private var grabX = 0f
+        private var grabY = 0f
         private var zone: DropZone? = null
         private var hoverTab: String? = null
         private val slop by lazy { android.view.ViewConfiguration.get(this@HomeActivity).scaledTouchSlop }
@@ -1290,12 +1306,16 @@ class HomeActivity : Activity(), HomeScreen.Host {
             if (!armed) return false
             when (ev.actionMasked) {
                 MotionEvent.ACTION_MOVE -> {
-                    if (!active && kotlin.math.hypot(ev.rawX - downX, ev.rawY - downY) > slop) start()
+                    if (!active && kotlin.math.hypot(ev.rawX - downX, ev.rawY - downY) > slop) {
+                        pickUp.cancel()
+                        start()
+                    }
                     if (active) move(ev.rawX, ev.rawY)
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     val wasActive = active
                     if (active) finish()
+                    else if (ev.actionMasked == MotionEvent.ACTION_UP) pickUp.letGo() else pickUp.cancel(animate = true)
                     armed = false
                     return wasActive
                 }
@@ -1308,6 +1328,8 @@ class HomeActivity : Activity(), HomeScreen.Host {
             armed = true
             entry = app
             tile = null
+            downX = x
+            downY = y
             start()
             move(x, y)
         }
@@ -1317,14 +1339,14 @@ class HomeActivity : Activity(), HomeScreen.Host {
             overlays.dismiss()
             cancelViewTouches()
             val app = entry ?: return
+            // Picked up from where its icon is, held where the finger pressed it, lifted as it was held.
+            val icon = tile?.let(PickUp::lifted)
             val size = dp(54)
-            floating = ImageView(this@HomeActivity).apply {
-                setImageBitmap(repo.icon(app))
-                elevation = dp(12).toFloat()
-                scaleX = 1.1f
-                scaleY = 1.1f
-                root.addView(this, FrameLayout.LayoutParams(size, size))
-            }
+            val origin = icon?.let(::rectOf) ?: android.graphics.Rect(downX.toInt() - size / 2, downY.toInt() - size / 2, downX.toInt() + size / 2, downY.toInt() + size / 2)
+            grabX = downX - origin.left
+            grabY = downY - origin.top
+            val bitmap = repo.icon(app) ?: return
+            floating = PickUp.floating(root, bitmap, origin, PickUp.scale(this@HomeActivity, origin.width(), origin.height()))
             adapter.dragging = app
             adapter.notifyDataSetChanged()
             // Slots are measured once the list has redrawn with the dragged tile left empty.
@@ -1335,8 +1357,8 @@ class HomeActivity : Activity(), HomeScreen.Host {
 
         private fun move(x: Float, y: Float) {
             val view = floating ?: return
-            view.x = x - view.width / 2f
-            view.y = y - view.height / 2f
+            view.x = x - grabX
+            view.y = y - grabY
 
             // Over the top target: hold to hand the app to the home screen.
             val overZone = overTop(y)
@@ -1554,7 +1576,7 @@ class HomeActivity : Activity(), HomeScreen.Host {
         MenuItem("Settings", R.drawable.ic_settings, badge = Updates.get(this).available != null) { startActivity(Intent(this, SettingsActivity::class.java)) },
     ), rectOf(anchor))
 
-    private fun categoryMenu(c: Categories.Item, tab: View) {
+    private fun categoryMenu(c: Categories.Item, tab: View, lifted: Boolean = false) {
         val items = listOfNotNull(
             MenuItem("Add category", R.drawable.ic_add) { newCategory(null) },
             // Moving with the arrow keys, for a menu opened from the keypad: a finger drags the tab.
@@ -1568,7 +1590,7 @@ class HomeActivity : Activity(), HomeScreen.Host {
             },
         )
         val remove = MenuItem("Remove", R.drawable.ic_delete, danger = true) { confirmRemoveCategory(c) }
-        overlays.showMenu(c.name, listOf(items, listOf(remove)), rectOf(tab), iconRes = c.iconRes)
+        overlays.showMenu(c.name, listOf(items, listOf(remove)), rectOf(tab), iconRes = c.iconRes, lifted = tab.takeIf { lifted })
     }
 
     /** Removing a category can't be undone, so it's asked first, as deleting a page is. */
@@ -2211,7 +2233,7 @@ class HomeActivity : Activity(), HomeScreen.Host {
         MenuItem("Settings", R.drawable.ic_settings, badge = Updates.get(this).available != null) { startActivity(Intent(this, SettingsActivity::class.java)) },
     )
 
-    private fun appMenu(entry: AppEntry, row: View) {
+    private fun appMenu(entry: AppEntry, row: View, lifted: Boolean = false) {
         val hidden = entry.key in prefs.hidden
         overlays.showMenu(
             entry.label,
@@ -2243,6 +2265,8 @@ class HomeActivity : Activity(), HomeScreen.Host {
             ),
             rectOf(row),
             repo.icon(entry),
+            // Held up with a finger, its icon stays lifted above the menu's dim.
+            lifted = if (lifted) PickUp.lifted(row) else null,
         ) { showAppInfo(entry) }
     }
 

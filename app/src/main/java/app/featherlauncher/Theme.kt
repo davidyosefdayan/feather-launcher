@@ -96,8 +96,8 @@ class Palette(
      * - Text and quiet text on all of them; the accent, and text on the accent.
      */
     /** Pieces take the transparency as set; panels half of it, so the app list stays easy to read. */
-    private val pieceAlpha = (255 * (1 - transparency / 100f)).toInt().coerceIn(0, 255)
-    private val panelAlpha = (255 * (1 - transparency / 200f)).toInt().coerceIn(0, 255)
+    private val pieceAlpha = (255 * (1 - transparency.coerceAtMost(MAX_TRANSPARENCY) / 100f)).toInt().coerceIn(0, 255)
+    private val panelAlpha = (255 * (1 - transparency.coerceAtMost(MAX_TRANSPARENCY) / 200f)).toInt().coerceIn(0, 255)
     /** The app list's background: the wallpaper's hue, deep and nearly solid, so little shows through. */
     val drawer = dimmed(when {
         tone != null -> hsl(tone[0], tone[1], (tone[2] + if (lightWall) 0.06f else -0.06f).coerceIn(0f, 1f), panelAlpha)
@@ -197,6 +197,8 @@ class Palette(
         }
 
         const val DEFAULT_TRANSPARENCY = 10
+        /** The most the Transparency slider goes to: past it, the dock and widgets get hard to read on a busy wallpaper. */
+        const val MAX_TRANSPARENCY = 50
 
         /** The hue of Feather blue, which Feather's own surfaces are faintly tinted with. */
         private const val BRAND_HUE = 210f

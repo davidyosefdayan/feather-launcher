@@ -165,8 +165,9 @@ class DrawerAdapter(
         // The notification badge hangs off the icon's corner.
         clipChildren = false
         clipToPadding = false
-        foreground = Ui.pressable(context, Ui.RADIUS_L, focusColor = p.onWall)
-        addView(ImageView(context), LinearLayout.LayoutParams(dp(54), dp(54)))
+        // Pressed, its icon darkens, as on the home screen; the keypad highlight rings the whole tile.
+        foreground = Ui.focusRing(context, Ui.RADIUS_L, p.onWall)
+        addView(AppIcon(context).apply { isDuplicateParentStateEnabled = true }, LinearLayout.LayoutParams(dp(54), dp(54)))
         addView(TextView(context).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             setTextColor(p.onWall)

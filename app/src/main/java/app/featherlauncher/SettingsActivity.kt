@@ -740,7 +740,7 @@ class SettingsActivity : Activity() {
                 }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
                 addView(percent)
             })
-            addView(Slider(this@SettingsActivity, p, prefs.transparency, MAX_TRANSPARENCY, step = 5) { value, done ->
+            addView(Slider(this@SettingsActivity, p, prefs.transparency, Palette.MAX_TRANSPARENCY, step = 5) { value, done ->
                 percent.text = "$value%"
                 if (done) {
                     prefs.transparency = value
@@ -1222,8 +1222,6 @@ class SettingsActivity : Activity() {
 
     companion object {
         /** The other accent colors: names and hues, around the color wheel. */
-        /** The most the Transparency slider goes to: past it, text on the dock and widgets is hard to read. */
-        private const val MAX_TRANSPARENCY = 80
         /** The color picker while Match wallpaper is on: faded, showing the wallpaper's color. */
         private const val MATCHED_ALPHA = 0.4f
         private const val OPAQUE = 0xFF000000.toInt()

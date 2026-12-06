@@ -114,6 +114,8 @@ class Overlays(private val root: FrameLayout, private val palette: () -> Palette
         // A folder goes back into its icon, seen to the end: its name and the dim behind it fade
         // as it goes. Anything else fades out whole.
         val grow = growing(card)
+        // What was held for a menu goes back down as it closes.
+        overlay.findViewWithTag<View>(LIFTED)?.animate()?.scaleX(1f)?.scaleY(1f)?.setDuration(120)?.start()
         if (grow == null) overlay.animate().alpha(0f).setDuration(120).withEndAction { root.removeView(overlay) }.start()
         else {
             val (dx, dy, scale) = onto(grow, grow.getTag(R.id.grows_from) as Rect)
@@ -142,8 +144,8 @@ class Overlays(private val root: FrameLayout, private val palette: () -> Palette
 
     /** A menu with a single group of options. */
     @JvmName("showSingleGroupMenu")
-    fun showMenu(title: String?, items: List<MenuItem>, anchor: Rect, icon: Bitmap? = null, iconRes: Int = 0, info: (() -> Unit)? = null) =
-        showMenu(title, listOf(items), anchor, icon, iconRes, info)
+    fun showMenu(title: String?, items: List<MenuItem>, anchor: Rect, icon: Bitmap? = null, iconRes: Int = 0, lifted: View? = null, info: (() -> Unit)? = null) =
+        showMenu(title, listOf(items), anchor, icon, iconRes, lifted, info)
 
     /**
      * A menu that opens next to [anchor] (root coordinates), preferring above it.
@@ -157,9 +159,19 @@ class Overlays(private val root: FrameLayout, private val palette: () -> Palette
         icon: Bitmap? = null,
         /** A line icon for the header instead of an app icon (a category's icon, say). */
         iconRes: Int = 0,
+        /** What was held to open it ([PickUp]): it stays lifted above the dim, the menu beside it. */
+        lifted: View? = null,
         info: (() -> Unit)? = null,
     ) {
         val p = palette()
+        val liftScale = lifted?.let(PickUp::scale) ?: 1f
+        val liftedAt = lifted?.let { rectIn(it) }
+        // Placed beside the lifted thing as it's seen, a little bigger.
+        val anchor = liftedAt?.let { r ->
+            val dx = Math.round(r.width() * (liftScale - 1) / 2)
+            val dy = Math.round(r.height() * (liftScale - 1) / 2)
+            Rect(r.left - dx, r.top - dy, r.right + dx, r.bottom + dy)
+        } ?: anchor
         val ctx = root.context
         val column = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
@@ -206,6 +218,19 @@ class Overlays(private val root: FrameLayout, private val palette: () -> Palette
         card.animate().scaleX(1f).scaleY(1f).setDuration(170).setInterpolator(DecelerateInterpolator(2f)).start()
 
         show(card, scrimAlpha = 0x66)
+        val overlay = current as? ViewGroup
+        if (lifted != null && liftedAt != null && overlay != null) PickUp.floating(overlay, PickUp.picture(lifted), liftedAt, liftScale).apply {
+            tag = LIFTED
+            elevation = 0f
+        }
+    }
+
+    private fun rectIn(view: View): Rect {
+        val at = IntArray(2).also(view::getLocationInWindow)
+        val origin = IntArray(2).also(root::getLocationInWindow)
+        val x = at[0] - origin[0]
+        val y = at[1] - origin[1]
+        return Rect(x, y, x + view.width, y + view.height)
     }
 
     /** Icon and name, lined up with the options below; optional info button on the right. */
@@ -603,6 +628,7 @@ class Overlays(private val root: FrameLayout, private val palette: () -> Palette
         private const val SHRINK_MS = 220L
 
         private const val CARD = "overlay_card"
+        private const val LIFTED = "overlay_lifted"
 
         // Menu geometry, kept together so the pieces stay in proportion.
         private const val MENU_PADDING = 8
