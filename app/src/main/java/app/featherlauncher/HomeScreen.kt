@@ -679,7 +679,7 @@ class HomeScreen(
         drag.arm(DragSource(item, null, view))
         // It lifts. Held still a moment longer, or let go, an app or folder opens its menu and a
         // widget its resizing (with its actions next to the frame); moved first, it's dragged.
-        pickUp.hold(view) { if (item.isWidget) startResize(item) else showItemMenu(item, view, lifted = true) }
+        pickUp.hold(view, menuShowsIt = !item.isWidget) { if (item.isWidget) startResize(item) else showItemMenu(item, view, lifted = true) }
     }
 
     /** The one hold on the home screen: lifted, then its menu or a drag ([PickUp]). */
@@ -1162,8 +1162,6 @@ class HomeScreen(
         private var lastX = 0f
         private var lastY = 0f
         private val slop = ViewConfiguration.get(activity).scaledTouchSlop * 1.5f
-        /** The drag began from a hold that lifted it ([PickUp]). */
-        private var lifting = false
 
         val isArmed get() = source != null
 
@@ -1289,7 +1287,6 @@ class HomeScreen(
                 MotionEvent.ACTION_MOVE -> {
                     if (!active && hypot(ev.x - downX, ev.y - downY) > slop) {
                         // Its picture takes over, lifted as it's held.
-                        lifting = pickUp.isHolding
                         pickUp.cancel()
                         start(src, ev)
                     }
@@ -1347,14 +1344,12 @@ class HomeScreen(
             val fromPress = src.item != null || src.folder != null || src.kind != null || src.other != null
             grabX = (if (fromPress) downX else ev.x) - origin.left
             grabY = (if (fromPress) downY else ev.y) - origin.top
-            // Lifted as it was held (or lifting now, for one that wasn't).
             val scale = PickUp.scale(activity, origin.width(), origin.height())
-            dragView = PickUp.floating(root, bitmap, origin, if (lifting || src.item == null) scale else 1f).apply {
+            // Lifted from the first frame, as it was held (and as its menu showed it, if that opened).
+            dragView = PickUp.floating(root, bitmap, origin, scale).apply {
                 x = ev.x - grabX
                 y = ev.y - grabY
-                animate().scaleX(scale).scaleY(scale).setDuration(150).start()
             }
-            lifting = false
             showEdgeZones(fromDrawer = src.entry != null && src.folder == null)
         }
 
@@ -1381,6 +1376,8 @@ class HomeScreen(
                 clearReorder(commit = false)
                 setFolderTarget(null)
                 setTarget(null)
+                // Off the dock to an edge: the room it opened closes up.
+                leaveDock()
                 return
             }
 
@@ -1862,6 +1859,7 @@ class HomeScreen(
             if (intoFolder != null) return dropIntoFolder(src, intoFolder)
             if (t == null) {
                 clearReorder(commit = false)
+                closeDock()
                 // No room here: put it back where it was.
                 if (src.item != null) goBack(src.item) else fadeOut()
                 return
@@ -1923,12 +1921,16 @@ class HomeScreen(
             hideEdgeZones()
             clearReorder(commit = false)
             setTarget(null)
-            // Back into the dock: its place opens up again.
-            if (dockArranged) {
-                dockGap = null
-                arrangeDock(null, null)
-            }
+            closeDock()
             source?.item?.let { goBack(it) } ?: fadeOut()
+        }
+
+        /** Put back where it was: the dock as it was too, with any room it opened closed and the app's place back. */
+        private fun closeDock() {
+            stopDockWait()
+            if (!dockArranged) return
+            dockGap = null
+            arrangeDock(null, null)
         }
 
         /** How many apps are in the dock, besides the one being dragged. */

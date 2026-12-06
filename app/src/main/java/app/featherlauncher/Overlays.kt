@@ -165,7 +165,7 @@ class Overlays(private val root: FrameLayout, private val palette: () -> Palette
     ) {
         val p = palette()
         val liftScale = lifted?.let(PickUp::scale) ?: 1f
-        val liftedAt = lifted?.let { rectIn(it) }
+        val liftedAt = lifted?.let { rectIn(it, root) }
         // Placed beside the lifted thing as it's seen, a little bigger.
         val anchor = liftedAt?.let { r ->
             val dx = Math.round(r.width() * (liftScale - 1) / 2)
@@ -203,33 +203,51 @@ class Overlays(private val root: FrameLayout, private val palette: () -> Palette
             View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(root.height - insets.top - insets.bottom - 2 * margin, View.MeasureSpec.AT_MOST),
         )
-        val height = card.measuredHeight
         val x = (anchor.centerX() - width / 2).coerceIn(margin, root.width - width - margin)
-        val above = anchor.top - gap - height
-        val y = if (above >= insets.top + margin) above else (anchor.bottom + gap).coerceAtMost(root.height - insets.bottom - height - margin)
+        // Above what it's for if it fits, else below; never over it. On a short screen where it
+        // fits neither way, it takes the bigger side and scrolls.
+        val roomAbove = anchor.top - gap - (insets.top + margin)
+        val roomBelow = root.height - insets.bottom - margin - (anchor.bottom + gap)
+        val goesAbove = card.measuredHeight <= roomAbove || (card.measuredHeight > roomBelow && roomAbove >= roomBelow)
+        val room = if (goesAbove) roomAbove else roomBelow
+        // With hardly any room either side, it's kept to a usable size, over what it's for.
+        val height = minOf(card.measuredHeight, maxOf(room, dp(MENU_ROW_HEIGHT * 3)))
+        val y = if (goesAbove) maxOf(anchor.top - gap - height, insets.top + margin)
+        else minOf(anchor.bottom + gap, root.height - insets.bottom - margin - height)
         card.layoutParams = FrameLayout.LayoutParams(width, height).apply {
             leftMargin = x
-            topMargin = y.coerceAtLeast(insets.top + margin)
+            topMargin = y
         }
         card.pivotX = (anchor.centerX() - x).toFloat().coerceIn(0f, width.toFloat())
-        card.pivotY = if (y == above) height.toFloat() else 0f
+        card.pivotY = if (goesAbove) height.toFloat() else 0f
         card.scaleX = 0.9f
         card.scaleY = 0.9f
         card.animate().scaleX(1f).scaleY(1f).setDuration(170).setInterpolator(DecelerateInterpolator(2f)).start()
 
-        show(card, scrimAlpha = 0x66)
+        // With something lifted, it's seen whole from the first frame (it's what was being held):
+        // only the dim and the menu fade in.
+        show(card, scrimAlpha = 0x66, fadeCard = lifted == null)
+        if (lifted != null) {
+            card.alpha = 0f
+            card.animate().alpha(1f).setDuration(140).start()
+        }
         val overlay = current as? ViewGroup
-        if (lifted != null && liftedAt != null && overlay != null) PickUp.floating(overlay, PickUp.picture(lifted), liftedAt, liftScale).apply {
+        // Exactly over it, measured from the overlay itself (which can sit below the status bar).
+        if (lifted != null && overlay != null) PickUp.floating(overlay, PickUp.picture(lifted), rectIn(lifted, overlay), liftScale).apply {
             tag = LIFTED
             elevation = 0f
         }
     }
 
-    private fun rectIn(view: View): Rect {
+    /** Where [view] is laid out in [parent], at its own size, whatever it's scaled to. */
+    private fun rectIn(view: View, parent: View): Rect {
+        // Android gives its corner as scaled; its middle stays put as it's scaled.
         val at = IntArray(2).also(view::getLocationInWindow)
-        val origin = IntArray(2).also(root::getLocationInWindow)
-        val x = at[0] - origin[0]
-        val y = at[1] - origin[1]
+        val origin = IntArray(2).also(parent::getLocationInWindow)
+        val cx = at[0] - origin[0] + view.width * view.scaleX / 2f
+        val cy = at[1] - origin[1] + view.height * view.scaleY / 2f
+        val x = Math.round(cx - view.width / 2f)
+        val y = Math.round(cy - view.height / 2f)
         return Rect(x, y, x + view.width, y + view.height)
     }
 

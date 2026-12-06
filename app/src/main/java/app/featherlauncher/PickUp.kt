@@ -23,8 +23,11 @@ class PickUp(private val root: View) {
     /** Something is held, its menu not open yet. */
     val isHolding get() = menu != null
 
-    /** Lifts [view] (what's seen of it, [shown]) and opens [openMenu] if it's held still or let go. */
-    fun hold(view: View, shown: View = lifted(view), openMenu: () -> Unit) {
+    /**
+     * Lifts [view] (what's seen of it, [shown]) and opens [openMenu] if it's held still or let go.
+     * [menuShowsIt]: the menu shows it lifted ([Overlays.showMenu]'s lifted).
+     */
+    fun hold(view: View, shown: View = lifted(view), menuShowsIt: Boolean = true, openMenu: () -> Unit) {
         cancel()
         lift(shown, true)
         held = shown
@@ -32,8 +35,9 @@ class PickUp(private val root: View) {
             menu = null
             held = null
             openMenu()
-            // The menu shows a lifted copy above its dim; the thing itself goes back down beneath it.
-            putDown(shown, animate = false)
+            // A menu shows a lifted copy above its dim, and the thing itself goes back down beneath
+            // it, unseen. Anything else (a widget's resizing) settles back down.
+            putDown(shown, animate = !menuShowsIt)
         }
         menu = run
         root.postDelayed(run, MENU_AFTER_MS)
