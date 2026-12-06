@@ -122,7 +122,7 @@ class ColorPicker(context: Context, initial: Int, private val onChange: (color: 
 
 /** A slider from 0 to [max] in [p]'s accent. [onChange] gets the value as it's dragged, [done] on lift. */
 @SuppressLint("ViewConstructor")
-class Slider(context: Context, private val p: Palette, initial: Int, private val max: Int,
+class Slider(context: Context, private val p: Palette, initial: Int, private val max: Int, private val step: Int = 1,
              private val onChange: (value: Int, done: Boolean) -> Unit) : View(context) {
     var value = initial.coerceIn(0, max)
         private set
@@ -152,7 +152,7 @@ class Slider(context: Context, private val p: Palette, initial: Int, private val
     override fun onTouchEvent(event: MotionEvent): Boolean {
         parent.requestDisallowInterceptTouchEvent(true)
         val r = Ui.dp(context, 10).toFloat()
-        value = (((event.x - r) / (width - 2 * r)).coerceIn(0f, 1f) * max).toInt()
+        value = Math.round(((event.x - r) / (width - 2 * r)).coerceIn(0f, 1f) * max / step) * step
         invalidate()
         onChange(value, event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL)
         return true
@@ -160,8 +160,8 @@ class Slider(context: Context, private val p: Palette, initial: Int, private val
 
     override fun onKeyDown(keyCode: Int, event: android.view.KeyEvent): Boolean {
         val step = when (keyCode) {
-            android.view.KeyEvent.KEYCODE_DPAD_LEFT -> -5
-            android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> 5
+            android.view.KeyEvent.KEYCODE_DPAD_LEFT -> -step
+            android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> step
             else -> return super.onKeyDown(keyCode, event)
         }
         value = (value + step).coerceIn(0, max)

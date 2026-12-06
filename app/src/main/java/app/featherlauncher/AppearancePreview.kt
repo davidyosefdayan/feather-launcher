@@ -1,9 +1,5 @@
 package app.featherlauncher
 
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.Paint
-import android.graphics.RectF
 import android.graphics.drawable.GradientDrawable
 import android.util.TypedValue
 import android.view.Gravity
@@ -16,10 +12,10 @@ import android.widget.TextView
 
 /**
  * The top of Appearance: a card with your wallpaper in it, showing off everything set below it
- * with Feather's own pieces, in three rows on one grid. The calendar card with its weather tile
- * (the home color and the accent); a row of three apps and a folder (the icon shape and style,
- * and the home color in the folder); and the search bar. Every row has the same edges and the
- * same gap above and below. Not a copy of your home screen. Drawn again with every change.
+ * with Feather's own pieces, in two rows on one grid. The calendar card with its weather tile
+ * (the background color and the accent), then the search bar with two of your apps beside it
+ * (the icon shape and style). One gap everywhere: around the rows and between everything in
+ * them. Not a copy of your home screen. Drawn again with every change.
  *
  * Android doesn't let an app read the wallpaper, so the picture is the one Feather set (or Weather
  * or Photo Shuffle's), read off the main thread; when another app set it, the wallpaper's own
@@ -46,14 +42,18 @@ class AppearancePreview(private val s: SettingsActivity) {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(PAD), dp(PAD), dp(PAD), dp(PAD))
         }
-        fun row(view: View, height: Int, first: Boolean = false) = column.addView(view,
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(height)).apply { if (!first) topMargin = dp(GAP) })
-        row(calendarCard(home), CARD, first = true)
-        row(appRow(home), ICON)
-        row(searchBar(home), SEARCH)
+        column.addView(calendarCard(home), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(CARD)))
+        column.addView(LinearLayout(s).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(searchBar(home), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+            apps().forEach { app ->
+                addView(ImageView(s).apply { setImageBitmap(render(app, dp(ROW))) },
+                    LinearLayout.LayoutParams(dp(ROW), dp(ROW)).apply { marginStart = dp(GAP) })
+            }
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(ROW)).apply { topMargin = dp(GAP) })
         card.addView(column, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         return card.apply {
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(PAD * 2 + CARD + ICON + SEARCH + GAP * 2)).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(PAD * 2 + CARD + GAP + ROW)).apply {
                 setMargins(dp(Ui.SPACE_L), dp(Ui.SPACE_S), dp(Ui.SPACE_L), dp(Ui.SPACE_S))
             }
         }
@@ -109,54 +109,21 @@ class AppearancePreview(private val s: SettingsActivity) {
             background = Ui.rounded(s, home.widgetAccent, CARD_RADIUS - INSET)
             setImageDrawable(WeatherIcon(Sky.PARTLY, false, home.onWidgetAccent))
             scaleType = ImageView.ScaleType.FIT_CENTER
-            val pad = dp(10)
+            val pad = dp(12)
             setPadding(pad, pad, pad, pad)
         }, LinearLayout.LayoutParams(dp(CARD - INSET * 2), dp(CARD - INSET * 2)))
     }
 
-    /**
-     * Three apps and a folder of three more, spread so the first icon starts at the card's left
-     * edge and the folder ends at its right edge.
-     */
-    private fun appRow(home: Palette) = LinearLayout(s).apply {
-        orientation = LinearLayout.HORIZONTAL
-        val size = dp(ICON)
-        val apps = apps()
-        val icons = apps.take(3).map { render(it, size) } + folder(home, apps.drop(3).take(3), size)
-        icons.forEachIndexed { i, icon ->
-            if (i > 0) addView(View(s), LinearLayout.LayoutParams(0, 1, 1f))
-            addView(ImageView(s).apply { setImageBitmap(icon) }, LinearLayout.LayoutParams(size, size))
-        }
-    }
-
-    /** A folder as the home screen draws it: the home color in the icon shape, its apps small inside. */
-    private fun folder(home: Palette, apps: List<AppEntry>, size: Int): Bitmap {
-        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bitmap)
-        canvas.drawPath(s.prefs.iconShape.path(size.toFloat()), Paint(Paint.ANTI_ALIAS_FLAG).apply { color = home.folderFill })
-        val pad = size * 0.17f
-        val gap = size * 0.07f
-        val mini = (size - 2 * pad - gap) / 2
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-        apps.forEachIndexed { i, app ->
-            val icon = render(app, mini.toInt()) ?: return@forEachIndexed
-            val x = pad + (i % 2) * (mini + gap)
-            val y = pad + (i / 2) * (mini + gap)
-            canvas.drawBitmap(icon, null, RectF(x, y, x + mini, y + mini), paint)
-        }
-        return bitmap
-    }
-
-    /** Apps to show: the dock's first, then common ones, then any. Only the six shown are drawn. */
+    /** Two apps to show: the dock's first, then common ones, then any. Only these two are drawn. */
     private fun apps(): List<AppEntry> {
         val all = s.repo.apps
         val docked = runCatching {
             Workspace(s).items.filter { it.inDock && it.type == HomeItem.Type.APP }.sortedBy { it.x }
                 .mapNotNull { item -> all.firstOrNull { it.key == item.ref } }
         }.getOrDefault(emptyList())
-        val common = listOf("dialer", "messag", "camera", "chrome", "maps", "photos")
+        val common = listOf("dialer", "messag", "camera", "chrome")
             .mapNotNull { part -> all.firstOrNull { it.packageName.contains(part) } }
-        return (docked + common + all).distinctBy { it.packageName }.take(6)
+        return (docked + common + all).distinctBy { it.packageName }.take(2)
     }
 
     private fun render(app: AppEntry, size: Int) =
@@ -174,7 +141,7 @@ class AppearancePreview(private val s: SettingsActivity) {
             imageTintList = android.content.res.ColorStateList.valueOf(home.onWallSecondary)
         }, LinearLayout.LayoutParams(dp(20), dp(20)))
         addView(TextView(s).apply {
-            text = "Search apps, contacts and more"
+            text = "Search"
             maxLines = 1
             setTextColor(home.onWallSecondary)
             typeface = WidgetStyle.body
@@ -185,13 +152,12 @@ class AppearancePreview(private val s: SettingsActivity) {
 
     companion object {
         /** The card's corners, the room inside it, and the gap between rows (dp). */
-        const val RADIUS = 24
-        const val PAD = 18
-        const val GAP = 14
-        /** The rows' heights (dp): the calendar card, the apps, the search bar. */
-        const val CARD = 56
-        const val ICON = 48
-        const val SEARCH = 44
+        const val RADIUS = 28
+        const val PAD = 16
+        const val GAP = 12
+        /** The rows' heights (dp): the calendar card, then the search bar and the apps, which are square. */
+        const val CARD = 64
+        const val ROW = 52
         /** The calendar card's corners, and how far its weather tile sits in from them. */
         const val CARD_RADIUS = 20
         const val INSET = 6

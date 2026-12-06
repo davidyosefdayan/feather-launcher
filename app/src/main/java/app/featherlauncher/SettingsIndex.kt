@@ -144,10 +144,10 @@ object SettingsIndex {
         Entry("permission_install", "Install updates", Page.PERMISSIONS, extra = "access allow permission unknown apps sources install"),
 
         // Appearance.
-        Entry("theme", "Theme", Page.APPEARANCE, extra = "dark mode light night black white"),
-        Entry("accent", "Accent color", Page.APPEARANCE, "Home screen colors", extra = "colour tint highlight material you"),
-        Entry("home_color", "Home color", Page.APPEARANCE, "Home screen colors", extra = "colour dock widgets app list background tone panel"),
-        Entry("transparency", "Transparency", Page.APPEARANCE, "Home screen colors", extra = "transparent opacity see through glass"),
+        Entry("theme", "Theme", Page.APPEARANCE, "Colors", extra = "dark mode light night black white"),
+        Entry("accent", "Accent color", Page.APPEARANCE, "Colors", extra = "tint highlight material you clock buttons"),
+        Entry("home_color", "Background color", Page.APPEARANCE, "Colors", extra = "home color dock widgets app list tone panel"),
+        Entry("transparency", "Transparency", Page.APPEARANCE, "Colors", extra = "transparent opacity see through glass"),
         Entry("icon_shape", "Icon shape", Page.APPEARANCE, "Icons", "round square circle squircle"),
         Entry("icon_style", "Icon style", Page.APPEARANCE, "Icons", "themed dark light tinted monochrome"),
         Entry("badges", "Notification badges", Page.APPEARANCE, "Icons", "dots counts unread"),

@@ -120,8 +120,8 @@ class Palette(
     /** Folder tiles on the home screen; in the dock they're a step up, so they show on it. */
     val folderFill = piece
     val folderPanel = pieceHigh
-    /** The faint line around the dock and tab bar. */
-    val hairline = if (lightWall) 0x14000000 else 0x14FFFFFF
+    /** No line around the dock and tab bar: like the widgets, they're set apart by their color alone. */
+    val hairline = 0
     /** Behind Smart Search: the same as the app list. */
     val searchScrim = drawer
     /** Text on the home screen's colors: near white (or near black) with a touch of the hue. */

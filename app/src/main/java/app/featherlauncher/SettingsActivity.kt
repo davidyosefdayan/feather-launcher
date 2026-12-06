@@ -554,9 +554,10 @@ class SettingsActivity : Activity() {
         previewSlot = FrameLayout(this)
         content.addView(previewSlot)
         refreshPreview()
-        content.addView(spacer())
         val shape = prefs.iconShape
         val look = prefs.iconLook
+        content.addView(heading(p, "Colors"))
+        content.addView(spacer())
         content.addView(Components.group(this, p, listOf(
             Components.row(this, p, 0, "Theme", prefs.themeMode.label, chevron = true, inset = Ui.SPACE_L) {
                 val pictures = listOf(OptionPicture.Kind.THEME_PHONE, OptionPicture.Kind.THEME_LIGHT, OptionPicture.Kind.THEME_DARK)
@@ -566,17 +567,13 @@ class SettingsActivity : Activity() {
                     build()
                 }
             },
-        )))
-        content.addView(heading(p, "Home screen colors"))
-        content.addView(spacer())
-        content.addView(Components.group(this, p, listOf(
-            Components.row(this, p, 0, "Home color", colorName(prefs.homeColor), chevron = true, inset = Ui.SPACE_L,
-                trailing = Components.dot(this, homeTone)) {
-                colorSheet("Home color", prefs.homeColor,
+            Components.row(this, p, 0, "Background color", colorName(prefs.homeColor), chevron = true, inset = Ui.SPACE_L,
+                trailing = Components.dot(this, homeTone), subtitle = "Dock, widgets and app list") {
+                colorSheet("Background color", prefs.homeColor,
                     Palette.from(this, prefs.colorStyle, prefs.themeMode, prefs.accentColor, homeColor = 0).piece or OPAQUE) { prefs.homeColor = it }
             },
             Components.row(this, p, 0, "Accent color", colorName(prefs.accentColor), chevron = true, inset = Ui.SPACE_L,
-                trailing = Components.dot(this, userAccent)) {
+                trailing = Components.dot(this, userAccent), subtitle = "Clock, buttons and selected tabs") {
                 colorSheet("Accent color", prefs.accentColor,
                     Palette.from(this, prefs.colorStyle, prefs.themeMode, 0).homeAccent) { prefs.accentColor = it }
             },
@@ -743,7 +740,7 @@ class SettingsActivity : Activity() {
                 }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
                 addView(percent)
             })
-            addView(Slider(this@SettingsActivity, p, prefs.transparency, MAX_TRANSPARENCY) { value, done ->
+            addView(Slider(this@SettingsActivity, p, prefs.transparency, MAX_TRANSPARENCY, step = 5) { value, done ->
                 percent.text = "$value%"
                 if (done) {
                     prefs.transparency = value
