@@ -117,8 +117,11 @@ class Palette(
     /** The dock, tab bar and search bar. */
     val glass = piece
     val dock = piece
-    /** Folder tiles on the home screen; in the dock they're a step up, so they show on it. */
-    val folderFill = piece
+    /**
+     * Folder tiles: a step up from the dock, so they show on it, and the same on a page, so a
+     * folder doesn't change color when it's moved into or out of the dock.
+     */
+    val folderFill = pieceHigh
     val folderPanel = pieceHigh
     /** No line around the dock and tab bar: like the widgets, they're set apart by their color alone. */
     val hairline = 0

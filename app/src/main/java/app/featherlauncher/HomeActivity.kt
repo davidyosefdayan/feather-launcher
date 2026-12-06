@@ -2420,7 +2420,8 @@ class HomeActivity : Activity(), HomeScreen.Host {
         // Locked apps go straight to the limit's screen, without showing the app first.
         if (limits.isLocked(entry.packageName)) return startActivity(LimitActivity.intent(this, entry.packageName))
         val bounds = from?.let { v -> Rect().also { v.getGlobalVisibleRect(it) } }
-        val options = from?.let { ActivityOptions.makeScaleUpAnimation(it, 0, 0, it.width, it.height).toBundle() }
+        // The app is revealed from its icon outward, without a shrunken copy of it growing.
+        val options = from?.let { ActivityOptions.makeClipRevealAnimation(it, 0, 0, it.width, it.height).toBundle() }
         try {
             launcherApps.startMainActivity(entry.component, Process.myUserHandle(), bounds, options)
             prefs.recordLaunch(entry.key)

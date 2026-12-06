@@ -398,7 +398,7 @@ class HomeScreen(
             setOnLongClickListener { onItemLongPress(item, it); true }
         }
         HomeItem.Type.FOLDER -> AppIconView(activity, item).apply {
-            setOnClickListener { openFolder(item) }
+            setOnClickListener { v -> openFolder(item, (v as AppIconView).iconView) }
             setOnLongClickListener { onItemLongPress(item, it); true }
         }
         // Feather's widgets on cards; the clock and At a glance below.
@@ -871,28 +871,24 @@ class HomeScreen(
         }
     }
 
-    private fun openFolder(item: HomeItem) {
+    /**
+     * The folder open over the home screen, as on iPhone: a square card that grows out of the
+     * folder's icon ([icon]) and goes back into it, its name above it at the top left. While it's
+     * open the folder stays where it is, empty, so its apps aren't in two places.
+     */
+    private fun openFolder(item: HomeItem, icon: ImageView) {
         val p = palette()
         val apps = item.apps.mapNotNull(repo::find)
+        val fill = if (item.inDock) p.folderPanel else p.folderFill
+        val side = activity.resources.displayMetrics.widthPixels - 2 * dp(FOLDER_MARGIN)
         val card = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
-            // Same color family as the folder's icon: it belongs to the home screen, not the theme.
-            // Same family as the dock and app list: the wallpaper's color with the light hairline.
-            background = Ui.rounded(activity, p.glass, Ui.RADIUS_BAR, p.hairline)
-            setPadding(dp(Ui.SPACE_S), dp(Ui.SPACE_S), dp(Ui.SPACE_S), dp(Ui.SPACE_M))
+            // The folder's own color. Its corners follow the icon shape, kept to what suits a
+            // card this big (the shape itself, this size, would be a blob or a circle).
+            background = Ui.rounded(activity, fill, kotlin.math.round(prefs.iconShape.corner * FOLDER_CORNER_BASE).toInt().coerceAtMost(FOLDER_MAX_CORNER))
+            val pad = dp(Ui.SPACE_L)
+            setPadding(pad, pad, pad, pad)
         }
-        // The name, like a category page's title; tap to rename.
-        card.addView(TextView(activity).apply {
-            text = item.label ?: FOLDER_NAME
-            style(TextStyle.Title, p.onWall)
-            setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 24f)
-            setPadding(dp(Ui.SPACE_S), dp(Ui.SPACE_S), dp(Ui.SPACE_S), dp(Ui.SPACE_S))
-            background = Ui.pressable(activity, Ui.RADIUS_M)
-            isFocusable = true
-            setOnClickListener { rename(item, FOLDER_NAME) }
-        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            setMargins(dp(Ui.SPACE_S), 0, 0, dp(Ui.SPACE_XS))
-        })
         apps.chunked(FOLDER_COLS).forEach { rowApps ->
             val row = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
             for (i in 0 until FOLDER_COLS) {
@@ -903,7 +899,29 @@ class HomeScreen(
             }
             card.addView(row)
         }
-        overlays.showPanel(card, p.searchScrim)
+        val column = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            // The name above the card at its top left, on the dimmed home screen; tap to rename.
+            addView(TextView(activity).apply {
+                text = item.label ?: FOLDER_NAME
+                style(TextStyle.Title, WidgetStyle.WHITE)
+                setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 28f)
+                setPadding(dp(Ui.SPACE_XS), dp(Ui.SPACE_XS), dp(Ui.SPACE_XS), dp(Ui.SPACE_XS))
+                background = Ui.pressable(activity, Ui.RADIUS_M)
+                isFocusable = true
+                setOnClickListener { rename(item, FOLDER_NAME) }
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(Ui.SPACE_M)
+            })
+            addView(card, LinearLayout.LayoutParams(side, side))
+        }
+        val panel = FrameLayout(activity).apply {
+            addView(column, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+        }
+        icon.setImageBitmap(drawFolderIcon(emptyList(), fill))
+        overlays.showPanel(panel, p.searchScrim, from = rectInRoot(icon), grow = card) {
+            icon.setImageBitmap(folderIcon(item))
+        }
     }
 
     private fun folderTile(folder: HomeItem, entry: AppEntry, p: Palette): View {
@@ -2483,7 +2501,12 @@ class HomeScreen(
         /** How close to a side edge (dp) the finger counts as over that side's sliver. */
         private const val EDGE_HIT = 28
         const val FOLDER_NAME = "Folder"
-        private const val FOLDER_COLS = 4
+        /** An open folder's apps across, as on iPhone, and the room beside its square card (dp). */
+        private const val FOLDER_COLS = 3
+        private const val FOLDER_MARGIN = 44
+        /** An open folder's corners (dp): the icon shape's share of this, at most [FOLDER_MAX_CORNER]. */
+        private const val FOLDER_CORNER_BASE = 120
+        private const val FOLDER_MAX_CORNER = 40
         private const val TOOLBAR_PADDING = 6
         /** How long a dragged app hovers over a spot before icons there make room. */
         private const val REORDER_DELAY = 180L
