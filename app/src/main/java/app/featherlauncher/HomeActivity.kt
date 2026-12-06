@@ -1139,14 +1139,14 @@ class HomeActivity : Activity(), HomeScreen.Host {
         val withNew = repo.apps.filter { newApps.isNew(it) && it.key !in prefs.hidden }.map { categories.of(it) }.toSet()
         // Opening the app list asks every time; the same tabs are left as they are (a tab let go
         // of where it was picked up goes back into line).
-        val key = listOf(shown.map { listOf(it.id, it.name, it.iconRes, it.filledIconRes) }, category, showingHidden, withNew, palette)
+        val key = listOf(shown.map { listOf(it.id, it.name, it.iconRes, it.filledIconRes) }, category, showingHidden, withNew, palette, prefs.iconShape)
         if (key == tabsShown && tabs.childCount == shown.size) {
             for (i in 0 until tabs.childCount) tabs.getChildAt(i).translationX = 0f
             return
         }
         tabsShown = key
-        // Same proportions as the dock: its corner is the same share of its height.
-        tabs.background = Ui.rounded(this, palette.glass, Ui.RADIUS_BAR * TAB_BAR_HEIGHT / Ui.DOCK_HEIGHT, palette.hairline)
+        // Same proportions as the dock: its corner is the same share of its height, in every icon shape.
+        tabs.background = Ui.rounded(this, palette.glass, Workspace.dockRadius(prefs.showLabels) * TAB_BAR_HEIGHT / Workspace.dockHeight(), palette.hairline)
         tabs.removeAllViews()
         // Tabs share the bar's width; with more than fit, they keep a minimum size and the bar scrolls.
         val fits = shown.size <= MAX_FITTING_TABS

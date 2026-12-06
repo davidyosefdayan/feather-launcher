@@ -516,7 +516,7 @@ class HomeScreen(
         sizeDock()
         // Like Smart Launcher: on the wallpaper the dock is the app list's deep tone; the lighter
         // tone is for bars that sit on that deep background (the app list's tab bar).
-        dock.background = Ui.rounded(activity, p.dock, Ui.RADIUS_BAR, p.hairline)
+        dock.background = Ui.rounded(activity, p.dock, Workspace.dockRadius(prefs.showLabels), p.hairline)
         // Feather's widgets take the wallpaper's colors too, so they're made again in the new ones.
         WidgetStyle.palette = palette
         WidgetStyle.context = activity.applicationContext
