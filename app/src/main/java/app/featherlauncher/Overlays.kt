@@ -33,6 +33,8 @@ class Overlays(private val root: FrameLayout, private val palette: () -> Palette
     private var onClosed: (() -> Unit)? = null
     /** For a folder: run once its card is back on its icon. */
     private var closedInto: (() -> Unit)? = null
+    /** The corner (px) of the icon a growing card comes out of. */
+    private var growCorner = 0f
     /** What had the keypad highlight before the overlay opened; it gets it back on closing. */
     private var focusBefore: View? = null
     var insets = Rect()
@@ -118,7 +120,9 @@ class Overlays(private val root: FrameLayout, private val palette: () -> Palette
             grow.animate().cancel()
             grow.pivotX = grow.width / 2f
             grow.pivotY = grow.height / 2f
+            val corners = Corners(grow)
             grow.animate().translationX(dx).translationY(dy).scaleX(scale).scaleY(scale)
+                .setUpdateListener { corners.update() }
                 .setDuration(SHRINK_MS).setInterpolator(DecelerateInterpolator(1.5f)).start()
             siblings(grow).forEach { it.animate().cancel(); it.animate().alpha(0f).setDuration(SHRINK_MS / 3).start() }
             // Gone only once it's back on the folder, which then shows its apps again (onClosed).
@@ -434,8 +438,9 @@ class Overlays(private val root: FrameLayout, private val palette: () -> Palette
      * when closed, as a folder opens out of its icon; the rest of [card] (its title) fades in.
      * [onClosed] runs once it's closing.
      */
-    fun showPanel(card: View, backdrop: Int = 0x80000000.toInt(), from: Rect? = null, grow: View = card, onClosed: (() -> Unit)? = null) {
+    fun showPanel(card: View, backdrop: Int = 0x80000000.toInt(), from: Rect? = null, fromCorner: Float = 0f, grow: View = card, onClosed: (() -> Unit)? = null) {
         closedInto = if (from != null) onClosed else null
+        growCorner = fromCorner
         val margin = dp(Ui.SPACE_L)
         // A folder is in the middle of the whole screen, as the home screen's own middle.
         card.layoutParams = if (from != null) FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
@@ -457,8 +462,11 @@ class Overlays(private val root: FrameLayout, private val palette: () -> Palette
                     card.viewTreeObserver.removeOnPreDrawListener(this)
                     card.alpha = 1f
                     shrinkOnto(grow, from)
+                    val corners = Corners(grow)
                     grow.animate().translationX(0f).translationY(0f).scaleX(1f).scaleY(1f)
+                        .setUpdateListener { corners.update() }
                         .setDuration(GROW_MS).setInterpolator(DecelerateInterpolator(2f)).start()
+                    corners.update()
                     siblings(grow).forEach { rest ->
                         rest.alpha = 0f
                         rest.animate().alpha(1f).setStartDelay(GROW_MS / 2).setDuration(GROW_MS / 2).start()
@@ -495,6 +503,27 @@ class Overlays(private val root: FrameLayout, private val palette: () -> Palette
         view.translationY = dy
         view.scaleX = scale
         view.scaleY = scale
+    }
+
+    /**
+     * Keeps a growing card's corners looking like the icon's while it's small and its own once
+     * full size: drawn shrunk, its own corners would come out a sliver of the icon's.
+     */
+    private inner class Corners(private val view: View) {
+        private val drawable = view.background as? android.graphics.drawable.GradientDrawable
+        private val full = (view.getTag(R.id.grows_corner) as? Float) ?: drawable?.cornerRadius?.also { view.setTag(R.id.grows_corner, it) } ?: 0f
+        private val small = growCorner
+        private val start = (view.getTag(R.id.grows_from) as? Rect)?.let { it.width().toFloat() / view.width.coerceAtLeast(1) } ?: 1f
+
+        fun update() {
+            val d = drawable ?: return
+            if (small <= 0f || start >= 1f) return
+            val scale = view.scaleX.coerceAtLeast(0.01f)
+            val t = ((scale - start) / (1f - start)).coerceIn(0f, 1f)
+            // What the corner looks like on screen, from the icon's to the card's own.
+            val seen = small + (full - small) * t
+            d.cornerRadius = seen / scale
+        }
     }
 
     /** The views beside [view] in its parent (a folder's name beside its card). */

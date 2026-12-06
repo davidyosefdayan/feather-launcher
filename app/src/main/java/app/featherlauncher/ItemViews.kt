@@ -13,7 +13,7 @@ import android.widget.TextView
 /** An app on the home screen or in the dock: icon, with its name underneath outside the dock. */
 @SuppressLint("ViewConstructor")
 class AppIconView(context: Context, val item: HomeItem) : LinearLayout(context) {
-    private val icon = ImageView(context)
+    private val icon = PressableIcon(context)
     private val label = NameView(context)
 
     init {
@@ -78,6 +78,28 @@ class AppIconView(context: Context, val item: HomeItem) : LinearLayout(context) 
     private var shownBitmap: Bitmap? = null
     private var shownMarks: List<Any>? = null
 
+    /**
+     * The icon itself, which darkens in its own shape while pressed, as buttons do, without
+     * changing size. Drawn under any badge (the view's foreground).
+     */
+    private class PressableIcon(context: Context) : ImageView(context) {
+        private val shade = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = PRESSED }
+
+        override fun onDraw(canvas: android.graphics.Canvas) {
+            super.onDraw(canvas)
+            if (!isPressed) return
+            canvas.save()
+            canvas.translate(paddingLeft.toFloat(), paddingTop.toFloat())
+            canvas.drawPath(shape.path((width - paddingLeft - paddingRight).toFloat()), shade)
+            canvas.restore()
+        }
+
+        override fun drawableStateChanged() {
+            super.drawableStateChanged()
+            invalidate()
+        }
+    }
+
     /** The icon's bounds in this view, for the keypad highlight and drag image. */
     val iconView: ImageView get() = icon
 
@@ -95,6 +117,8 @@ class AppIconView(context: Context, val item: HomeItem) : LinearLayout(context) 
     companion object {
         /** An icon's name, a widget's too ([CellLayout]): its text size (sp) and the room at its sides (dp). */
         const val NAME_SP = 12f
+        /** The shade over a pressed icon. */
+        private const val PRESSED = 0x40000000
         const val NAME_PADDING = 4
 
         /** The letter spacing for [name] in [room] px: a little closer when that makes it fit. */

@@ -677,8 +677,36 @@ class HomeScreen(
         // Held with the keypad: its menu, where Move and Resize work with the arrows.
         if (!view.isInTouchMode) return showItemMenu(item, view)
         drag.arm(DragSource(item, null, view))
-        // Widgets go straight to resizing (with their actions next to the frame); apps get their menu.
-        if (item.isWidget) startResize(item) else showItemMenu(item, view)
+        // Widgets go straight to resizing (with their actions next to the frame).
+        if (item.isWidget) return startResize(item)
+        // Apps and folders lift, as on iPhone. Their menu comes if the finger stays still a moment
+        // longer, or lets go; moving first drags them without it.
+        lift(view, true)
+        val menu = Runnable {
+            pendingMenu = null
+            lift(view, false)
+            showItemMenu(item, view)
+        }
+        pendingMenu = menu
+        root.postDelayed(menu, MENU_AFTER_LIFT_MS)
+    }
+
+    /** The menu waiting to open after a lift, until the finger moves (a drag) or lets go. */
+    private var pendingMenu: Runnable? = null
+
+    /** Called when a lifted item is let go of without moving: its menu now. Or when it's dragged: none. */
+    private fun settlePendingMenu(open: Boolean) {
+        val menu = pendingMenu ?: return
+        root.removeCallbacks(menu)
+        pendingMenu = null
+        if (open) menu.run()
+    }
+
+    /** An icon held up (a little bigger) or put back. */
+    private fun lift(view: View, up: Boolean) {
+        val target = (view as? AppIconView)?.iconView ?: return
+        val scale = if (up) LIFT_SCALE else 1f
+        target.animate().scaleX(scale).scaleY(scale).setDuration(if (up) 140 else 120).start()
     }
 
     /**
@@ -898,6 +926,8 @@ class HomeScreen(
         }
         val stack = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
+            // Growing out of the folder, the card starts outside this column; it's drawn whole.
+            clipChildren = false
             // The name above the card at its top left, on the dimmed home screen; tap to rename.
             addView(TextView(activity).apply {
                 text = item.label ?: FOLDER_NAME
@@ -918,10 +948,13 @@ class HomeScreen(
             addView(android.widget.Space(activity), LinearLayout.LayoutParams(1, name.measuredHeight + dp(Ui.SPACE_M)))
         }
         val panel = FrameLayout(activity).apply {
+            clipChildren = false
             addView(stack, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
         }
         icon.setImageBitmap(drawFolderIcon(emptyList(), fill))
-        overlays.showPanel(panel, p.searchScrim, from = rectInRoot(icon), grow = card) {
+        // Out of the folder as drawn, inside the room around it for the press highlight.
+        val from = rectInRoot(icon).apply { inset(icon.paddingLeft, icon.paddingTop) }
+        overlays.showPanel(panel, p.searchScrim, from = from, fromCorner = prefs.iconShape.corner * from.width(), grow = card) {
             icon.setImageBitmap(folderIcon(item))
         }
         // The panel covers the whole screen: a tap anywhere off the card closes the folder; on the
@@ -1274,17 +1307,23 @@ class HomeScreen(
             val src = source ?: return false
             when (ev.actionMasked) {
                 MotionEvent.ACTION_MOVE -> {
-                    if (!active && hypot(ev.x - downX, ev.y - downY) > slop) start(src, ev)
+                    if (!active && hypot(ev.x - downX, ev.y - downY) > slop) {
+                        settlePendingMenu(open = false)
+                        src.item?.let { _ -> lift(src.view, false) }
+                        start(src, ev)
+                    }
                     if (active) move(ev.x, ev.y)
                 }
                 MotionEvent.ACTION_UP -> {
                     val wasActive = active
-                    if (active) drop()
+                    if (active) drop() else settlePendingMenu(open = true)
                     source = null
                     return wasActive
                 }
                 MotionEvent.ACTION_CANCEL -> {
                     if (active) cancel()
+                    settlePendingMenu(open = false)
+                    lift(src.view, false)
                     source = null
                 }
             }
@@ -2509,6 +2548,9 @@ class HomeScreen(
         const val FOLDER_NAME = "Folder"
         /** An open folder's apps across, as on iPhone, and the room beside its square card (dp). */
         private const val FOLDER_COLS = 3
+        /** A held icon's size while it's lifted, and how long it's held still before its menu opens (ms). */
+        private const val LIFT_SCALE = 1.12f
+        private const val MENU_AFTER_LIFT_MS = 350L
         private const val FOLDER_MARGIN = 44
         /** An open folder's corners (dp): the icon shape's share of this, at most [FOLDER_MAX_CORNER]. */
         private const val FOLDER_CORNER_BASE = 120
