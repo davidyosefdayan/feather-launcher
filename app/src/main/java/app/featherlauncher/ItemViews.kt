@@ -39,7 +39,6 @@ class AppIconView(context: Context, val item: HomeItem) : LinearLayout(context) 
             height = dp(LABEL_HEIGHT)
         }
         addView(label, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        pressScale()
     }
 
     /** Icon size in dp: [ICON], or [LARGE_ICON] with names turned off. */

@@ -889,16 +889,12 @@ class HomeScreen(
             val pad = dp(Ui.SPACE_L)
             setPadding(pad, pad, pad, pad)
         }
-        // The apps in the middle of the card: a row that isn't full is centered, and so are the rows.
-        card.gravity = Gravity.CENTER
+        // The apps in a grid from the top left, as on iPhone.
         val column = (side - 2 * dp(Ui.SPACE_L)) / FOLDER_COLS
         apps.chunked(FOLDER_COLS).forEach { rowApps ->
-            val row = LinearLayout(activity).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_HORIZONTAL
-            }
+            val row = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
             rowApps.forEach { entry -> row.addView(folderTile(item, entry, p), LinearLayout.LayoutParams(column, ViewGroup.LayoutParams.WRAP_CONTENT)) }
-            card.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            card.addView(row)
         }
         val stack = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
@@ -928,6 +924,10 @@ class HomeScreen(
         overlays.showPanel(panel, p.searchScrim, from = rectInRoot(icon), grow = card) {
             icon.setImageBitmap(folderIcon(item))
         }
+        // The panel covers the whole screen: a tap anywhere off the card closes the folder; on the
+        // card, between its apps, does nothing.
+        panel.setOnClickListener { overlays.dismiss() }
+        card.isClickable = true
     }
 
     private fun folderTile(folder: HomeItem, entry: AppEntry, p: Palette): View {
