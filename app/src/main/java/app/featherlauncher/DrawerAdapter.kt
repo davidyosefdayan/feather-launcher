@@ -298,7 +298,8 @@ class DrawerAdapter(
             ImageView(context).apply {
                 photo(this, contact.photo)
                 scaleType = ImageView.ScaleType.CENTER_CROP
-                background = Ui.rounded(context, p.folderFill, Ui.RADIUS_M)
+                // Round, as people are in Contacts and on every phone, so they stand apart from apps.
+                background = Ui.rounded(context, p.folderFill, Ui.RADIUS_PILL)
                 clipToOutline = true
             }
         } else {
@@ -306,7 +307,7 @@ class DrawerAdapter(
                 text = contact.name.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "#"
                 gravity = Gravity.CENTER
                 style(TextStyle.Title, p.onWall)
-                background = Ui.rounded(context, 0x1FFFFFFF, Ui.RADIUS_M)
+                background = Ui.rounded(context, (p.onWall and 0xFFFFFF) or 0x1F000000, Ui.RADIUS_PILL)
             }
         }
         return LinearLayout(context).apply {

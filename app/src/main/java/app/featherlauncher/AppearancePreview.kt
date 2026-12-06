@@ -18,8 +18,9 @@ import android.widget.TextView
  * The top of Appearance: a card with your wallpaper in it, showing everything set below it with
  * Feather's own pieces, so each change shows here as it's made:
  * - Feather's clock widget itself, its card in the background color and its time in the accent;
- * - under it, the search bar in the background color with its transparency, then one of your
- *   apps and a folder, in your icon shape and style, the folder in the background color.
+ * - beside it, three of your apps and a folder, in your icon shape and style, the folder in the
+ *   background color;
+ * - under them, the search bar, in the background color with its transparency.
  * One gap everywhere, around the card's edge and between everything in it. Not a copy of your
  * home screen. Drawn again with every change.
  *
@@ -44,28 +45,22 @@ class AppearancePreview(private val s: SettingsActivity) {
         card.addView(View(s).apply { setBackgroundColor(android.graphics.Color.BLACK); alpha = home.dim },
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
+        val block = ICON * 2 + GAP
         val column = LinearLayout(s).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(PAD), dp(PAD), dp(PAD), dp(PAD))
             clipChildren = false
-            // The widget leaves room around its card for its highlight; that room hangs over the padding.
-            val room = dp(CardWidget.GAP)
-            addView(clockCard(home), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(CLOCK) + 2 * room).apply {
-                setMargins(-room, -room, -room, -room)
-            })
             addView(LinearLayout(s).apply {
                 orientation = LinearLayout.HORIZONTAL
-                addView(searchBar(home), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
-                val size = dp(ICON)
-                val apps = apps()
-                listOfNotNull(apps.firstOrNull()?.let { render(it, size) }, folder(home, apps.drop(1).take(4), size)).forEach { icon ->
-                    addView(ImageView(s).apply { setImageBitmap(icon) }, LinearLayout.LayoutParams(size, size).apply { marginStart = dp(GAP) })
-                }
-            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(ICON)).apply { topMargin = dp(GAP) })
+                clipChildren = false
+                addView(clockCard(home), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+                addView(appBlock(home), LinearLayout.LayoutParams(dp(block), dp(block)).apply { marginStart = dp(GAP) })
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(block)))
+            addView(searchBar(home), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(SEARCH)).apply { topMargin = dp(GAP) })
         }
         card.addView(column, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         return card.apply {
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(PAD * 2 + CLOCK + GAP + ICON)).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(PAD * 2 + block + GAP + SEARCH)).apply {
                 setMargins(dp(Ui.SPACE_L), dp(Ui.SPACE_S), dp(Ui.SPACE_L), dp(Ui.SPACE_S))
             }
         }
@@ -94,18 +89,69 @@ class AppearancePreview(private val s: SettingsActivity) {
 
     /**
      * Feather's own clock widget, the same one the home screen shows, on its card: the colors and
-     * the corners (which follow the icon shape) come from the same settings. The widget reads them
-     * from [WidgetStyle], so they're set to this preview's first; the home screen sets its own
-     * again whenever its colors or icons change.
+     * the corners (which follow the icon shape) come from the same settings. It's laid out at a
+     * home screen widget's size and drawn smaller ([CLOCK_SCALE]), so it shows what it shows
+     * there: the date, the time and what's coming up. The widget reads its colors and corners from
+     * [WidgetStyle], so they're set to this preview's first; the home screen sets its own again
+     * whenever its colors or icons change.
      */
     private fun clockCard(home: Palette): View {
         WidgetStyle.palette = { home }
         AppIconView.shape = s.prefs.iconShape
-        WidgetStyle.radius = AppIconView.corner(Workspace.icon(s.prefs.showLabels))
-        return ClockWidget(s, HomeItem(PREVIEW_ID, 0, 0, 0, 2, 2, HomeItem.Type.CLOCK, "")).apply {
+        // Drawn smaller, so its corners are made larger to come out like the icons' beside it.
+        WidgetStyle.radius = Math.round(AppIconView.corner(Workspace.icon(s.prefs.showLabels)) / CLOCK_SCALE)
+        val clock = ClockWidget(s, HomeItem(PREVIEW_ID, 0, 0, 0, 4, 2, HomeItem.Type.CLOCK, "")).apply {
             setSolid(true)
             isFocusable = false
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        }
+        return Scaled(clock, CLOCK_SCALE, dp(CardWidget.GAP))
+    }
+
+    /**
+     * [child] laid out [scale] times bigger than this box and drawn back down to fill it. The
+     * widget's own room around its card ([room], before scaling) hangs outside the box, so the
+     * card's edges are the box's.
+     */
+    private inner class Scaled(private val child: View, private val scale: Float, private val room: Int) : FrameLayout(s) {
+        init {
+            clipChildren = false
+            addView(child)
+        }
+
+        private fun inner(size: Int) = Math.round(size / scale) + 2 * room
+
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val w = MeasureSpec.getSize(widthMeasureSpec)
+            val h = MeasureSpec.getSize(heightMeasureSpec)
+            child.measure(MeasureSpec.makeMeasureSpec(inner(w), MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(inner(h), MeasureSpec.EXACTLY))
+            setMeasuredDimension(w, h)
+        }
+
+        override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+            child.layout(0, 0, child.measuredWidth, child.measuredHeight)
+            child.pivotX = 0f
+            child.pivotY = 0f
+            child.scaleX = scale
+            child.scaleY = scale
+            child.translationX = -room * scale
+            child.translationY = -room * scale
+        }
+    }
+
+    /** Three of your apps and a folder of four more, two by two, each the size of a home screen icon. */
+    private fun appBlock(home: Palette) = android.widget.GridLayout(s).apply {
+        columnCount = 2
+        val size = dp(ICON)
+        val apps = apps()
+        val icons = apps.take(3).map { render(it, size) } + folder(home, apps.drop(3), size)
+        icons.forEachIndexed { i, icon ->
+            addView(ImageView(s).apply { setImageBitmap(icon) }, android.widget.GridLayout.LayoutParams().apply {
+                width = size
+                height = size
+                if (i % 2 == 1) leftMargin = dp(GAP)
+                if (i >= 2) topMargin = dp(GAP)
+            })
         }
     }
 
@@ -127,7 +173,7 @@ class AppearancePreview(private val s: SettingsActivity) {
         return bitmap
     }
 
-    /** Five apps: the dock's first, then common ones, then any. Only these are drawn. */
+    /** Seven apps: the dock's first, then common ones, then any. Only these are drawn. */
     private fun apps(): List<AppEntry> {
         val all = s.repo.apps
         val docked = runCatching {
@@ -136,7 +182,7 @@ class AppearancePreview(private val s: SettingsActivity) {
         }.getOrDefault(emptyList())
         val common = listOf("dialer", "messag", "camera", "chrome", "maps", "photos", "gmail")
             .mapNotNull { part -> all.firstOrNull { it.packageName.contains(part) } }
-        return (docked + common + all).distinctBy { it.packageName }.take(5)
+        return (docked + common + all).distinctBy { it.packageName }.take(7)
     }
 
     private fun render(app: AppEntry, size: Int) =
@@ -167,9 +213,11 @@ class AppearancePreview(private val s: SettingsActivity) {
         const val RADIUS = 28
         const val PAD = 16
         const val GAP = 12
-        /** The clock's card, and an app icon, which the search bar beside it matches (dp). */
-        const val CLOCK = 128
+        /** An app icon, and the search bar's height (dp). The clock is as tall as two icons. */
         const val ICON = 56
+        const val SEARCH = 48
+        /** How much smaller the clock is drawn than it's laid out, as a home screen widget. */
+        const val CLOCK_SCALE = 0.6f
         /** The clock in the preview isn't one on the home screen. */
         const val PREVIEW_ID = -1L
         /** Where the search bar's icon starts. */
